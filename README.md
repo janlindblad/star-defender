@@ -28,7 +28,9 @@ Aim follows the direction of the flick, not the cursor position, then keeps that
 Tap **Z / J** to nudge counterclockwise or **X / K** to nudge clockwise by 2°; hold to keep rotating and steer
 a missile in flight. Press **C / L** to realign the turrets with the hull.
 **Lock pointer** lets you aim past the edges of the screen; **Esc** releases it.
-The on-screen flight buttons support thrust, turning, firing, rotating turrets and steering missiles on touch devices.
+Press either **Shift** key (or tap **Boost**) for a forward burst, even without holding thrust. Stock boosters last
+0.75 s and take 5 s to recharge after a burst. Wait for **Ready**, then press again; holding the button does not repeat.
+The on-screen flight buttons support thrust, boosting, turning, firing, rotating turrets and steering missiles on touch devices.
 Use any mix of keyboard, mouse and buttons; several fingers can hold different buttons at once.
 Open several browser tabs to see multiple players in the same world.
 
@@ -45,7 +47,8 @@ The eight color-coded team bases sit at equal intervals around a ring. Players j
 unoccupied spots inside their own base. If all spawn spots are blocked, they wait for one to open.
 Inside your own base, press **B** or use the **Upgrade** button to spend your six starting skillpoints.
 Players start at rank 10 in each attribute (including five free ranks). Hull, engine thrust, handling, top speed, shot fire rate, and
-shot damage each increase by 20% of their base value per point, with no rank limit. Base values have been
+shot damage each increase by 20% of their base value per point, with no rank limit. The same applies to boost duration,
+the extra top speed while boosting, and the recharge rate. Base values have been
 reduced by 50%.
 Use **Refund 1 point** to remove one rank from an attribute and return that skillpoint while in the base.
 The same menu picks your one weapon, which you keep until you change it there again:
@@ -75,6 +78,9 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   players' inputs and sends each player nearby ships, shots, and ordinary asteroids (plus a margin), measured across the seam.
 - The arena contains roughly one randomly placed asteroid per 600×600 world-unit area (about 46 total). They rotate,
   drift slowly or remain stationary, and physically push ships back on collision.
+- Boosting increases ramming impact through higher speed. Ramming can damage your ship as well as opponents.
+  Upgrade **Boost speed** above its starting rank to split or break ordinary asteroids with a fast, head-on hit
+  while boosting. The IAO cannot be broken.
 - One asteroid is the fast, indomitable IAO. It keeps its speed through collisions and collides with ships and
   asteroids at a 0.2 restitution coefficient. It continually faces the closest living player, but only retargets its
   velocity toward that player after collisions or when shot.

@@ -1,5 +1,5 @@
 /** The on-screen controls a player can hold down. */
-export const TOUCH_ACTIONS = ["thrust", "left", "right", "fire", "aimLeft", "aimRight"] as const;
+export const TOUCH_ACTIONS = ["thrust", "left", "right", "fire", "aimLeft", "aimRight", "boost"] as const;
 export type TouchAction = (typeof TOUCH_ACTIONS)[number];
 
 /**

@@ -127,7 +127,7 @@ wss.on("connection", (ws) => {
       );
     } else if (msg.type === "input" && players.has(id)) {
       const { thrust, turn, fire, aimOffset, steer } = msg;
-      const input: InputState = { thrust, turn, fire, aimOffset, steer };
+      const input: InputState = { thrust, turn, fire, aimOffset, steer, boost: msg.boost === true };
       game.setInput(id, input);
     }
   });

@@ -35,9 +35,10 @@
       #hp-fill { height: 100%; width: 0; background: #4f8; transition: width 0.15s, background-color 0.15s; }
       #flight-controls { display: grid; gap: 8px; }
       #flight-controls button { padding: 8px 10px; cursor: pointer; }
-      .touch-controls { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, minmax(52px, 1fr)); grid-template-areas: "al th ar" "tl fi tr"; gap: 6px; max-width: 240px; width: 100%; margin: 0 auto; }
+      .touch-controls { display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, minmax(52px, 1fr)); grid-template-areas: "al th ar bo" "tl fi tr bo"; gap: 6px; max-width: 240px; width: 100%; margin: 0 auto; }
       .touch-button { min-height: 52px; min-width: 0; padding: 0; font-size: 22px; font-weight: 700; color: #e8eefc; background: #1c2a55; border: 2px solid #2d3f7a; border-radius: 10px; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; }
-      .touch-button.touch-fire { font-size: 16px; letter-spacing: 0.08em; background: #5a2030; border-color: #8a3048; }
+      .touch-button.touch-fire { font-size: 12px; letter-spacing: 0.08em; background: #5a2030; border-color: #8a3048; }
+      .touch-button.touch-boost { font-size: 9px; }
       .touch-button.active { background: #2a6; border-color: #4f8; color: #fff; }
       .touch-button.touch-fire.active { background: #d44; border-color: #f88; }
       #login { position: fixed; inset: 0; display: flex; overflow: auto; background: rgba(0, 0, 0, 0.85); }
@@ -83,6 +84,7 @@
           <div class="info-label">Hull</div>
           <div id="hp-bar" role="progressbar" aria-label="Hit points" aria-valuemin="0"><div id="hp-fill"></div></div>
           <div><strong id="info-hp">-</strong></div>
+          <div><span class="info-label">Boost (Shift)</span> <strong id="info-boost">-</strong></div>
         </section>
         <div class="touch-mount"></div>
       </aside>
@@ -152,6 +154,18 @@
         <div class="upgrade-row" data-upgrade-row="shotDamage">
           <div><strong>Shot damage</strong><div class="upgrade-description">Damage dealt by each shot</div><div class="upgrade-rank"></div></div>
           <div class="upgrade-actions"><div class="upgrade-value"></div><button type="button" data-upgrade="shotDamage">Upgrade (1 point)</button><button type="button" data-refund="shotDamage">Refund 1 point</button></div>
+        </div>
+        <div class="upgrade-row" data-upgrade-row="boostDuration">
+          <div><strong>Boost duration</strong><div class="upgrade-description"></div><div class="upgrade-rank"></div></div>
+          <div class="upgrade-actions"><div class="upgrade-value"></div><button type="button" data-upgrade="boostDuration">Upgrade (1 point)</button><button type="button" data-refund="boostDuration">Refund 1 point</button></div>
+        </div>
+        <div class="upgrade-row" data-upgrade-row="boostSpeed">
+          <div><strong>Boost speed</strong><div class="upgrade-description"></div><div class="upgrade-rank"></div></div>
+          <div class="upgrade-actions"><div class="upgrade-value"></div><button type="button" data-upgrade="boostSpeed">Upgrade (1 point)</button><button type="button" data-refund="boostSpeed">Refund 1 point</button></div>
+        </div>
+        <div class="upgrade-row" data-upgrade-row="boostRecharge">
+          <div><strong>Boost recharge</strong><div class="upgrade-description"></div><div class="upgrade-rank"></div></div>
+          <div class="upgrade-actions"><div class="upgrade-value"></div><button type="button" data-upgrade="boostRecharge">Upgrade (1 point)</button><button type="button" data-refund="boostRecharge">Refund 1 point</button></div>
         </div>
         <div id="upgrade-status" role="status"></div>
         <button id="upgrade-close" type="button">Close (Esc)</button>

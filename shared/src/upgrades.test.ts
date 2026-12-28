@@ -14,6 +14,9 @@ test("all player attributes start at rank ten and expose their base and starting
     speed: STARTING_UPGRADE_RANK,
     fireRate: STARTING_UPGRADE_RANK,
     shotDamage: STARTING_UPGRADE_RANK,
+    boostDuration: STARTING_UPGRADE_RANK,
+    boostSpeed: STARTING_UPGRADE_RANK,
+    boostRecharge: STARTING_UPGRADE_RANK,
   });
 
   assert.deepEqual(

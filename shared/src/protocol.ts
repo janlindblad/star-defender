@@ -99,6 +99,8 @@ export interface BeamState {
 
 export interface InputState {
   thrust: boolean;
+  /** Press to start one full boost burst once the booster is charged. */
+  boost?: boolean;
   turn: -1 | 0 | 1;
   fire: boolean;
   /** Turret angle relative to the hull in [-π, π]; absent to aim along the hull. */

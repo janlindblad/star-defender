@@ -4,7 +4,7 @@ interface ControlSpec {
   action: TouchAction;
   label: string;
   title: string;
-  /** Layout slot in the 3x2 grid, so both sidebars look the same. */
+  /** Layout slot, so both sidebars look the same. */
   area: string;
 }
 
@@ -15,6 +15,7 @@ const CONTROLS: ControlSpec[] = [
   { action: "left", label: "◀", title: "Turn left (A / ←)", area: "tl" },
   { action: "fire", label: "FIRE", title: "Fire (Space)", area: "fi" },
   { action: "right", label: "▶", title: "Turn right (D / →)", area: "tr" },
+  { action: "boost", label: "BOOST", title: "Boost (Shift)", area: "bo" },
 ];
 
 /**
