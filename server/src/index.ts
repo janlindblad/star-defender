@@ -1,27 +1,82 @@
 import { randomUUID } from "node:crypto";
 import { WebSocketServer, type WebSocket } from "ws";
-import { SERVER_PORT, type ClientMessage, type ServerMessage } from "@star-defender/shared";
+import {
+  SERVER_PORT,
+  TICK_RATE,
+  type ClientMessage,
+  type InputState,
+  type ServerMessage,
+} from "@star-defender/shared";
+import { Game } from "./game";
 
 const port = Number(process.env.PORT ?? SERVER_PORT);
-const wss = new WebSocketServer({ port });
+const wss = new WebSocketServer({ port, maxPayload: 1024 });
+const game = new Game();
+/** Sockets of players that have joined (sent a valid `join`), keyed by ship id. */
+const players = new Map<string, WebSocket>();
 
 function send(ws: WebSocket, msg: ServerMessage): void {
   ws.send(JSON.stringify(msg));
 }
 
+function parseMessage(data: unknown): ClientMessage | undefined {
+  let msg: any;
+  try {
+    msg = JSON.parse(String(data));
+  } catch {
+    return undefined;
+  }
+  if (msg?.type === "join" && typeof msg.name === "string") {
+    return { type: "join", name: msg.name };
+  }
+  if (
+    msg?.type === "input" &&
+    typeof msg.thrust === "boolean" &&
+    typeof msg.fire === "boolean" &&
+    (msg.turn === -1 || msg.turn === 0 || msg.turn === 1)
+  ) {
+    return { type: "input", thrust: msg.thrust, turn: msg.turn, fire: msg.fire };
+  }
+  return undefined;
+}
+
 wss.on("connection", (ws) => {
   const id = randomUUID();
-  send(ws, { type: "welcome", id });
 
   ws.on("message", (data) => {
-    let msg: ClientMessage;
-    try {
-      msg = JSON.parse(data.toString()) as ClientMessage;
-    } catch {
-      return;
+    const msg = parseMessage(data);
+    if (!msg) return;
+    if (msg.type === "join") {
+      if (players.has(id)) return;
+      const name = msg.name.trim().slice(0, 16) || "Pilot";
+      game.addShip(id, name);
+      players.set(id, ws);
+      send(ws, { type: "welcome", id });
+      console.log(`${name} (${id}) joined; ${game.playerCount} online`);
+    } else if (players.has(id)) {
+      const input: InputState = { thrust: msg.thrust, turn: msg.turn, fire: msg.fire };
+      game.setInput(id, input);
     }
-    console.log(`[${id}]`, msg.type);
+  });
+
+  ws.on("close", () => {
+    if (players.delete(id)) {
+      game.removeShip(id);
+      console.log(`${id} left; ${game.playerCount} online`);
+    }
   });
 });
+
+let last = performance.now();
+setInterval(() => {
+  const now = performance.now();
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  game.step(dt);
+  for (const [id, ws] of players) {
+    if (ws.readyState !== ws.OPEN) continue;
+    send(ws, { type: "state", tick: game.tick, ships: game.snapshotFor(id) });
+  }
+}, 1000 / TICK_RATE);
 
 console.log(`Star Defender server listening on ws://localhost:${port}`);

@@ -20,4 +20,17 @@ npm run dev:server   # starts the game server on ws://localhost:8080
 npm run dev:client   # starts the client dev server on http://localhost:5173
 ```
 
-Other scripts: `npm run build`, `npm run typecheck`.
+Open the client, enter a pilot name and launch. Controls: **W / ↑** thrust, **A / ←** and **D / →** turn.
+Open several browser tabs to see multiple players in the same world.
+
+Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
+
+## How it works
+
+- The world is a 4096×4096 wrapping (toroidal) plane: leaving one edge re-enters on the opposite side.
+  The wrap seam is drawn as a red grid line in the client.
+- The server ([`server/src/game.ts`](./server/src/game.ts)) is authoritative: it simulates ships at 30 Hz from the
+  players' inputs and sends each player only the ships within their viewport (plus a margin), measured across the seam.
+- The client ([`client/src/render.ts`](./client/src/render.ts)) shows a fixed 1280×720 viewport centered on the
+  player's own ship and interpolates between server snapshots. Shared constants and wrap math live in
+  [`shared/src/world.ts`](./shared/src/world.ts).

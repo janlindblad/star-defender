@@ -1,0 +1,183 @@
+import {
+  VIEW_HEIGHT,
+  VIEW_WIDTH,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+  wrap,
+  wrapDelta,
+  type ShipState,
+} from "@star-defender/shared";
+
+/** Remote state is rendered this far in the past so there are two snapshots to interpolate between. */
+const INTERPOLATION_DELAY_MS = 80;
+const MAX_SNAPSHOTS = 20;
+const GRID_STEP = 256;
+const STAR_CELL = 128;
+
+interface Snapshot {
+  time: number;
+  ships: Map<string, ShipState>;
+}
+
+function hash(x: number, y: number): number {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  const d = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  return a + d * t;
+}
+
+function interpolate(a: ShipState, b: ShipState, t: number): ShipState {
+  return {
+    id: b.id,
+    name: b.name,
+    pos: {
+      x: wrap(a.pos.x + wrapDelta(b.pos.x - a.pos.x, WORLD_WIDTH) * t, WORLD_WIDTH),
+      y: wrap(a.pos.y + wrapDelta(b.pos.y - a.pos.y, WORLD_HEIGHT) * t, WORLD_HEIGHT),
+    },
+    angle: lerpAngle(a.angle, b.angle, t),
+  };
+}
+
+export class Renderer {
+  private ctx: CanvasRenderingContext2D;
+  private snapshots: Snapshot[] = [];
+  playerCount = 0;
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.ctx = canvas.getContext("2d")!;
+  }
+
+  pushSnapshot(ships: ShipState[], time = performance.now()): void {
+    this.snapshots.push({ time, ships: new Map(ships.map((s) => [s.id, s])) });
+    if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
+  }
+
+  reset(): void {
+    this.snapshots = [];
+  }
+
+  private sample(now: number): ShipState[] {
+    const snaps = this.snapshots;
+    if (snaps.length === 0) return [];
+    const t = now - INTERPOLATION_DELAY_MS;
+    let i = snaps.length - 1;
+    while (i > 0 && snaps[i].time > t) i--;
+    const a = snaps[i];
+    const b = snaps[i + 1];
+    if (!b || t <= a.time) return [...a.ships.values()];
+    const alpha = Math.min(1, (t - a.time) / (b.time - a.time));
+    return [...b.ships.values()].map((s) => {
+      const prev = a.ships.get(s.id);
+      return prev ? interpolate(prev, s, alpha) : s;
+    });
+  }
+
+  draw(myId: string, now = performance.now()): void {
+    const { ctx, canvas } = this;
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = canvas.clientWidth;
+    const cssH = canvas.clientHeight;
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const ships = this.sample(now);
+    const me = ships.find((s) => s.id === myId);
+    if (!me) return;
+
+    // Fit the fixed logical viewport into the window, centered on the player's ship.
+    const scale = Math.min(cssW / VIEW_WIDTH, cssH / VIEW_HEIGHT) * dpr;
+    ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
+    ctx.beginPath();
+    ctx.rect(-VIEW_WIDTH / 2, -VIEW_HEIGHT / 2, VIEW_WIDTH, VIEW_HEIGHT);
+    ctx.clip();
+    ctx.fillStyle = "#050914";
+    ctx.fillRect(-VIEW_WIDTH / 2, -VIEW_HEIGHT / 2, VIEW_WIDTH, VIEW_HEIGHT);
+
+    const cam = me.pos;
+    this.drawBackground(cam.x, cam.y);
+    for (const s of ships) this.drawShip(s, cam.x, cam.y, s.id === myId);
+    this.drawHud(me);
+  }
+
+  private drawBackground(camX: number, camY: number): void {
+    const { ctx } = this;
+    const left = camX - VIEW_WIDTH / 2;
+    const top = camY - VIEW_HEIGHT / 2;
+
+    // Stars are hashed by wrapped cell index so they tile seamlessly across the world edge.
+    const cols = WORLD_WIDTH / STAR_CELL;
+    const rows = WORLD_HEIGHT / STAR_CELL;
+    for (let cx = Math.floor(left / STAR_CELL); cx * STAR_CELL < left + VIEW_WIDTH; cx++) {
+      for (let cy = Math.floor(top / STAR_CELL); cy * STAR_CELL < top + VIEW_HEIGHT; cy++) {
+        const hx = wrap(cx, cols);
+        const hy = wrap(cy, rows);
+        for (let k = 0; k < 2; k++) {
+          const px = cx * STAR_CELL + hash(hx + k * 977, hy) * STAR_CELL - camX;
+          const py = cy * STAR_CELL + hash(hy + k * 977, hx + 31) * STAR_CELL - camY;
+          const b = hash(hx * 3 + k, hy * 7 + 5);
+          ctx.fillStyle = `rgba(255,255,255,${0.25 + b * 0.6})`;
+          const size = b > 0.85 ? 2 : 1;
+          ctx.fillRect(px, py, size, size);
+        }
+      }
+    }
+
+    // Grid; the world seam (where coordinates wrap) is highlighted.
+    ctx.lineWidth = 1;
+    for (let gx = Math.floor(left / GRID_STEP) * GRID_STEP; gx < left + VIEW_WIDTH; gx += GRID_STEP) {
+      ctx.strokeStyle = wrap(gx, WORLD_WIDTH) === 0 ? "rgba(255,80,80,0.5)" : "rgba(80,120,200,0.15)";
+      ctx.beginPath();
+      ctx.moveTo(gx - camX, -VIEW_HEIGHT / 2);
+      ctx.lineTo(gx - camX, VIEW_HEIGHT / 2);
+      ctx.stroke();
+    }
+    for (let gy = Math.floor(top / GRID_STEP) * GRID_STEP; gy < top + VIEW_HEIGHT; gy += GRID_STEP) {
+      ctx.strokeStyle = wrap(gy, WORLD_HEIGHT) === 0 ? "rgba(255,80,80,0.5)" : "rgba(80,120,200,0.15)";
+      ctx.beginPath();
+      ctx.moveTo(-VIEW_WIDTH / 2, gy - camY);
+      ctx.lineTo(VIEW_WIDTH / 2, gy - camY);
+      ctx.stroke();
+    }
+  }
+
+  private drawShip(s: ShipState, camX: number, camY: number, isMe: boolean): void {
+    const { ctx } = this;
+    // Position relative to the camera along the shortest wrapped path.
+    const x = wrapDelta(s.pos.x - camX, WORLD_WIDTH);
+    const y = wrapDelta(s.pos.y - camY, WORLD_HEIGHT);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(s.angle);
+    ctx.beginPath();
+    ctx.moveTo(18, 0);
+    ctx.lineTo(-12, 11);
+    ctx.lineTo(-6, 0);
+    ctx.lineTo(-12, -11);
+    ctx.closePath();
+    ctx.fillStyle = isMe ? "#4f8" : "#5bf";
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "#fff";
+    ctx.font = "13px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(s.name, x, y - 22);
+  }
+
+  private drawHud(me: ShipState): void {
+    const { ctx } = this;
+    ctx.fillStyle = "rgba(255,255,255,0.8)";
+    ctx.font = "14px ui-monospace, monospace";
+    ctx.textAlign = "left";
+    ctx.fillText(`x ${Math.round(me.pos.x)}  y ${Math.round(me.pos.y)}`, -VIEW_WIDTH / 2 + 12, -VIEW_HEIGHT / 2 + 22);
+    ctx.fillText(`ships in view ${this.playerCount}`, -VIEW_WIDTH / 2 + 12, -VIEW_HEIGHT / 2 + 42);
+  }
+}
