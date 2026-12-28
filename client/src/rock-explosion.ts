@@ -18,6 +18,7 @@ const RECIPES: Record<RockKind, Recipe> = {
   rockBreak: { flash: 0.8, glow: 1, ring: 1, sparks: 7, chips: 12, dust: 8 },
   ricochet: { flash: 0.5, glow: 0, ring: 0, sparks: 5, chips: 0, dust: 0 },
   bump: { flash: 0, glow: 0, ring: 0, sparks: 0, chips: 4, dust: 4 },
+  missile: { flash: 1, glow: 1, ring: 1, sparks: 10, chips: 0, dust: 6 },
 };
 
 const CHIP_COLORS = ["#8a8076", "#6b645c", "#9a9187", "#544f55"];

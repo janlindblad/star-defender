@@ -66,6 +66,9 @@
       #upgrade-panel .upgrade-actions { display: grid; gap: 6px; }
       #upgrade-panel .upgrade-row button, #upgrade-close { padding: 8px 10px; cursor: pointer; }
       #upgrade-panel button:disabled { cursor: default; opacity: 0.55; }
+      #weapon-choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 12px 0; border-top: 1px solid #293849; }
+      #weapon-choice button { padding: 8px 10px; cursor: pointer; }
+      #weapon-choice button[aria-pressed="true"] { background: #2a6; color: #fff; border-color: #2a6; }
       #upgrade-panel #upgrade-status { min-height: 1.2em; color: #f88; }
       #status { min-height: 1.2em; text-align: center; color: #f88; font-size: 14px; }
       .hidden { display: none !important; }
@@ -88,6 +91,8 @@
         <section class="info" aria-label="Ship">
           <div class="info-label">Skill points</div>
           <div><strong id="info-points">-</strong></div>
+          <div class="info-label">Weapon</div>
+          <div><strong id="info-weapon">-</strong></div>
         </section>
         <div id="flight-controls">
           <button id="upgrade-toggle" type="button" class="hidden">Upgrade (B)</button>
@@ -116,6 +121,14 @@
         <h2 id="upgrade-title">Team base upgrades</h2>
         <p>Skillpoints: <strong id="upgrade-points">6</strong></p>
         <p id="upgrade-note">You start at rank 10 in each attribute, including 5 free ranks. Each upgrade costs 1 point and adds 20%; there is no rank limit. More ways to earn points are coming later.</p>
+        <h3>Weapon</h3>
+        <p id="weapon-note" class="upgrade-description">Free to change here; kept until you change it again. Weapons are offline inside the base, which repairs your hull and restocks missiles.</p>
+        <div id="weapon-choice">
+          <button type="button" data-weapon="cannon" aria-pressed="true">Cannon</button>
+          <button type="button" data-weapon="laser" aria-pressed="false">Laser</button>
+          <button type="button" data-weapon="missile" aria-pressed="false">Missiles</button>
+        </div>
+        <h3>Upgrades</h3>
         <div class="upgrade-row" data-upgrade-row="hull">
           <div><strong>Hull</strong><div class="upgrade-description">Maximum hit points</div><div class="upgrade-rank"></div></div>
           <div class="upgrade-actions"><div class="upgrade-value"></div><button type="button" data-upgrade="hull">Upgrade (1 point)</button><button type="button" data-refund="hull">Refund 1 point</button></div>

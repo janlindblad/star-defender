@@ -24,12 +24,12 @@ Open the client, enter a pilot name, pick a team from the color palette and laun
 The palette shows how many players are online on each team, and your browser remembers your pilot name and team across reloads.
 Controls: **W / ↑** thrust, **A / ←** and **D / →** turn, **Space** or **left mouse button** fire
 (hold to fire at your shot rate). Flick the mouse or trackpad to aim the turrets without turning the ship.
-Aim follows the direction of the flick, not the cursor position, and stays set until you aim again.
-Tap **X** to nudge clockwise or **Z** to nudge counterclockwise by 2°. Until you aim, the turrets point
-along the ship's heading. **Lock pointer** lets you aim past the edges of the screen; **Esc** releases it.
-The same flight controls are available as on-screen hold-to-use buttons (thrust, turn, fire, rotate turrets) for touch
-devices, on both sides of the game. Use any mix of keyboard, mouse and buttons; several fingers can hold different
-buttons at once.
+Aim follows the direction of the flick, not the cursor position, then keeps that angle relative to the hull as the ship turns.
+Tap **Z / J** to nudge counterclockwise or **X / K** to nudge clockwise by 2°; hold to keep rotating and steer
+a missile in flight. Press **C / L** to realign the turrets with the hull.
+**Lock pointer** lets you aim past the edges of the screen; **Esc** releases it.
+The on-screen flight buttons support thrust, turning, firing, rotating turrets and steering missiles on touch devices.
+Use any mix of keyboard, mouse and buttons; several fingers can hold different buttons at once.
 Open several browser tabs to see multiple players in the same world.
 
 ### Layout
@@ -48,6 +48,17 @@ Players start at rank 10 in each attribute (including five free ranks). Hull, en
 shot damage each increase by 20% of their base value per point, with no rank limit. Base values have been
 reduced by 50%.
 Use **Refund 1 point** to remove one rank from an attribute and return that skillpoint while in the base.
+The same menu picks your one weapon, which you keep until you change it there again:
+- **Cannon** (default): solid shots at your shot fire rate.
+- **Laser**: an instant beam, about a screen width long, that deals damage for as long as fire is held (shot damage ×
+  fire rate per second). It stops at the first ship and bounces off asteroids, the IAO and hostile shields up to twice,
+  losing 25% potency per bounce; it never breaks rocks.
+- **Missiles**: one in flight at a time, at moderate speed (plus your forward speed), steered with **Z / X** or **J / K**
+  at a limited turn rate. A missile explodes on impact (or after 4 s), dealing three times your shot damage to every
+  ship within reach, including yours and your teammates', and breaking nearby rocks; ships inside a team base are
+  shielded. You carry 10.
+
+Nothing can be fired inside your own base. While there, your hull is repaired at 10% per second and your missiles are restocked.
 Skillpoints are not earned during play yet.
 Only teammates can pass through the indestructible shield; other ships and asteroids bounce off without losing speed to the shield.
 To change colors, use **Return to lobby** and launch again. The server status page at
