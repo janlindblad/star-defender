@@ -5,6 +5,7 @@ import {
   DEFAULT_TEAM,
   SHIP_RADIUS,
   SHOT_RADIUS,
+  STARTING_SKILL_POINTS,
   TEAM_BASE_RADIUS,
   TEAM_BASES,
   VIEW_SIZE,
@@ -13,10 +14,17 @@ import {
   explosionCenter,
   wrap,
   wrapDelta,
+  startingUpgradeRanks,
+  upgradeValue,
   type AsteroidState,
   type ExplosionKind,
   type ExplosionState,
   type InputState,
+  type PlayerProgression,
+  type RefundFailureReason,
+  type UpgradeAttribute,
+  type UpgradeFailureReason,
+  type UpgradeRanks,
   type ShipState,
   type ShotState,
   type TeamColor,
@@ -24,10 +32,7 @@ import {
 } from "@star-defender/shared";
 import { circleHitTime, impactDamage, moveAgainstBases } from "./collision";
 
-const TURN_RATE = 3.5; // rad/s
-const THRUST = 400; // units/s^2
 const DRAG = 0.4; // fraction of velocity lost per second
-const MAX_SPEED = 500; // units/s
 const ASTEROID_AREA_PER_OBJECT = 300 * 300;
 const ASTEROID_COUNT_VARIATION = 0.2;
 const ASTEROID_MAX_SPEED = 24;
@@ -52,9 +57,7 @@ const INTEREST_MARGIN = 150;
 const RESTITUTION = 0.8;
 const RESPAWN_DELAY = 3; // s
 const SHOT_SPEED = 650; // units/s
-const SHOT_INTERVAL = 1; // s
 const SHOT_LIFETIME = 3; // s
-const SHOT_DAMAGE = 20;
 /** A ship must hit an asteroid at least this fast (units/s) to throw up a dust puff, at most once per cooldown. */
 const BUMP_MIN_SPEED = 120;
 const BUMP_COOLDOWN_MS = 300;
@@ -86,6 +89,9 @@ interface Ship {
   vy: number;
   angle: number;
   hp: number;
+  maxHp: number;
+  skillPoints: number;
+  upgrades: UpgradeRanks;
   /** Seconds until respawn while destroyed (hp is 0), otherwise 0. */
   respawnTimer: number;
   shotCooldown: number;
@@ -106,6 +112,7 @@ interface Shot extends ShotState {
   team: TeamColor;
   vx: number;
   vy: number;
+  damage: number;
   remaining: number;
 }
 
@@ -158,6 +165,8 @@ export class Game {
     team: TeamColor = DEFAULT_TEAM,
   ): void {
     const base = teamBase(team);
+    const upgrades = startingUpgradeRanks();
+    const maxHp = upgradeValue("hull", upgrades.hull);
     const ship: Ship = {
       id,
       name,
@@ -167,7 +176,10 @@ export class Game {
       vx: spawn.vx ?? 0,
       vy: spawn.vy ?? 0,
       angle: spawn.angle ?? Math.random() * Math.PI * 2,
-      hp: MAX_HP,
+      hp: maxHp,
+      maxHp,
+      skillPoints: STARTING_SKILL_POINTS,
+      upgrades,
       respawnTimer: 0,
       shotCooldown: 0,
       lastBumpMs: -Infinity,
@@ -191,6 +203,51 @@ export class Game {
   setInput(id: string, input: InputState): void {
     const ship = this.ships.get(id);
     if (ship) ship.input = input;
+  }
+
+  progressionFor(id: string): PlayerProgression | undefined {
+    const ship = this.ships.get(id);
+    if (!ship) return undefined;
+    return {
+      skillPoints: ship.skillPoints,
+      upgrades: { ...ship.upgrades },
+      inBase: this.isInTeamBase(ship),
+    };
+  }
+
+  upgrade(id: string, attribute: UpgradeAttribute): UpgradeFailureReason | undefined {
+    const ship = this.ships.get(id);
+    if (!ship || !this.isInTeamBase(ship)) return "outside-base";
+    if (ship.skillPoints < 1) return "no-points";
+
+    ship.skillPoints--;
+    ship.upgrades[attribute]++;
+    if (attribute === "hull") {
+      const previousMaxHp = ship.maxHp;
+      ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
+      ship.hp = Math.min(ship.maxHp, ship.hp + ship.maxHp - previousMaxHp);
+    }
+    return undefined;
+  }
+
+  refund(id: string, attribute: UpgradeAttribute): RefundFailureReason | undefined {
+    const ship = this.ships.get(id);
+    if (!ship || !this.isInTeamBase(ship)) return "outside-base";
+    if (ship.upgrades[attribute] < 1) return "no-rank";
+
+    ship.upgrades[attribute]--;
+    ship.skillPoints++;
+    if (attribute === "hull") {
+      ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
+      ship.hp = Math.min(ship.hp, ship.maxHp);
+    }
+    return undefined;
+  }
+
+  private isInTeamBase(ship: Ship): boolean {
+    if (ship.hp <= 0) return false;
+    const base = teamBase(ship.team);
+    return distanceFrom({ x: ship.x, y: ship.y }, base) + SHIP_RADIUS <= TEAM_BASE_RADIUS;
   }
 
   /** Whole seconds until the ship can spawn; 0 means waiting for a clear spot. */
@@ -322,7 +379,7 @@ export class Game {
       }
       if (hitTime !== Infinity) {
         if (target) {
-          if (target.team !== shot.team) this.damage(target, SHOT_DAMAGE);
+          if (target.team !== shot.team) this.damage(target, shot.damage);
         } else if (asteroidIndex >= 0) {
           this.hitAsteroid(asteroidIndex, shot, {
             x: wrap(shot.pos.x + dx * hitTime, WORLD_WIDTH),
@@ -387,7 +444,7 @@ export class Game {
   private move(dt: number): void {
     for (const s of this.ships.values()) {
       if (s.hp > 0) {
-        s.angle += s.input.turn * TURN_RATE * dt;
+        s.angle += s.input.turn * upgradeValue("handling", s.upgrades.handling) * dt;
         if (s.input.fire && s.shotCooldown <= TIME_EPSILON) {
           const nx = Math.cos(s.angle);
           const ny = Math.sin(s.angle);
@@ -401,24 +458,27 @@ export class Game {
             },
             vx: nx * SHOT_SPEED,
             vy: ny * SHOT_SPEED,
+            damage: upgradeValue("shotDamage", s.upgrades.shotDamage),
             remaining: SHOT_LIFETIME,
           });
-          s.shotCooldown = SHOT_INTERVAL;
+          s.shotCooldown = 1 / upgradeValue("fireRate", s.upgrades.fireRate);
         }
       }
       s.shotCooldown = Math.max(0, s.shotCooldown - dt);
       if (s.hp <= 0) continue;
       if (s.input.thrust) {
-        s.vx += Math.cos(s.angle) * THRUST * dt;
-        s.vy += Math.sin(s.angle) * THRUST * dt;
+        const thrust = upgradeValue("engine", s.upgrades.engine);
+        s.vx += Math.cos(s.angle) * thrust * dt;
+        s.vy += Math.sin(s.angle) * thrust * dt;
       }
       const drag = Math.max(0, 1 - DRAG * dt);
       s.vx *= drag;
       s.vy *= drag;
       const speed = Math.hypot(s.vx, s.vy);
-      if (speed > MAX_SPEED) {
-        s.vx *= MAX_SPEED / speed;
-        s.vy *= MAX_SPEED / speed;
+      const maxSpeed = upgradeValue("speed", s.upgrades.speed);
+      if (speed > maxSpeed) {
+        s.vx *= maxSpeed / speed;
+        s.vy *= maxSpeed / speed;
       }
       moveAgainstBases(s, s, SHIP_RADIUS, s.vx * dt, s.vy * dt, s.team);
       this.resolveAsteroidCollisions(s);
@@ -552,7 +612,7 @@ export class Game {
       ship.vx = 0;
       ship.vy = 0;
       ship.angle = angle ?? Math.random() * Math.PI * 2;
-      ship.hp = MAX_HP;
+      ship.hp = ship.maxHp;
       return;
     }
   }
@@ -578,8 +638,10 @@ export class Game {
           name: s.name,
           team: s.team,
           pos: { x: s.x, y: s.y },
+          velocity: { x: s.vx, y: s.vy },
           angle: s.angle,
           hp: Math.ceil(s.hp),
+          maxHp: s.maxHp,
         });
       }
     }

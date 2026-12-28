@@ -1,4 +1,10 @@
 import type { TeamColor } from "./teams";
+import type {
+  PlayerProgression,
+  RefundFailureReason,
+  UpgradeAttribute,
+  UpgradeFailureReason,
+} from "./upgrades";
 
 export const SERVER_PORT = 8080;
 
@@ -12,10 +18,13 @@ export interface ShipState {
   name: string;
   team: TeamColor;
   pos: Vec2;
+  velocity: Vec2;
   /** Heading in radians; 0 points along +x, increasing clockwise on screen. */
   angle: number;
-  /** Hit points, 0-100. A ship awaiting spawn has 0 HP and is only sent to its owner. */
+  /** Current hit points. A ship awaiting spawn has 0 HP and is only sent to its owner. */
   hp: number;
+  /** Maximum hit points; varies with the ship's hull upgrades. */
+  maxHp: number;
 }
 
 export interface AsteroidState {
@@ -71,6 +80,8 @@ export interface InputState {
 /** Messages sent from client to server. */
 export type ClientMessage =
   | { type: "join"; name: string; team: TeamColor }
+  | { type: "upgrade"; attribute: UpgradeAttribute }
+  | { type: "refund"; attribute: UpgradeAttribute }
   | ({ type: "input" } & InputState);
 
 /** Messages sent from server to client. */
@@ -78,6 +89,11 @@ export type ServerMessage =
   | { type: "welcome"; id: string }
   | { type: "teams"; counts: Partial<Record<TeamColor, number>> }
   /** Ships, asteroids, and shots visible to the receiving player. */
+  | { type: "upgrade-result"; attribute: UpgradeAttribute; success: true }
+  | { type: "upgrade-result"; attribute: UpgradeAttribute; success: false; reason: UpgradeFailureReason }
+  | { type: "refund-result"; attribute: UpgradeAttribute; success: true }
+  | { type: "refund-result"; attribute: UpgradeAttribute; success: false; reason: RefundFailureReason }
+  /** Ships and asteroids visible to the receiving player (wrapped distance within their viewport). */
   | {
       type: "state";
       tick: number;
@@ -90,4 +106,6 @@ export type ServerMessage =
       shots: ShotState[];
       /** Whole seconds until eligible to spawn; 0 means waiting for a clear spot. */
       respawnIn?: number;
+      /** Private progression and base access state for the receiving player. */
+      player: PlayerProgression;
     };

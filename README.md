@@ -22,12 +22,18 @@ npm run dev:client   # starts the client dev server on http://localhost:5173
 
 Open the client, enter a pilot name, pick a team from the color palette and launch.
 The palette shows how many players are online on each team, and your browser remembers your pilot name and team across reloads.
-Controls: **W / ↑** thrust, **A / ←** and **D / →** turn, **Space** fire (hold to shoot once per second).
+Controls: **W / ↑** thrust, **A / ←** and **D / →** turn, **Space** fire (hold to fire at your shot rate).
 Open several browser tabs to see multiple players in the same world.
 
 Players who choose the same color are teammates: their ships still collide, but do not damage one another.
 The eight color-coded team bases sit at equal intervals around a ring. Players join and respawn in separate,
 unoccupied spots inside their own base. If all spawn spots are blocked, they wait for one to open.
+Inside your own base, press **B** or use the **Upgrade** button to spend your six starting skillpoints.
+Players start at rank 10 in each attribute (including five free ranks). Hull, engine thrust, handling, top speed, shot fire rate, and
+shot damage each increase by 20% of their base value per point, with no rank limit. Base values have been
+reduced by 50%.
+Use **Refund 1 point** to remove one rank from an attribute and return that skillpoint while in the base.
+Skillpoints are not earned during play yet.
 Only teammates can pass through the indestructible shield; other ships and asteroids bounce off without losing speed to the shield.
 To change colors, use **Return to lobby** and launch again. The server status page at
 `http://localhost:8080/` can create and copy a join link for any team; a `?team=blue`
