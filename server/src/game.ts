@@ -208,13 +208,13 @@ interface Base extends Omit<BaseState, "maxShield" | "maxArmor" | "powered" | "c
   cannonCooldowns: number[];
   rewardedCores: Set<TeamColor>;
   attackedUntil: number;
-  attackers: Map<string, number>;
 }
 
 const NO_INPUT: InputState = { thrust: false, turn: 0, fire: false };
 
 export class Game {
   tick = 0;
+  private winner: TeamColor | undefined;
   private ships = new Map<string, Ship>();
   private bases: Base[];
   private cores: EnergyCoreState[];
@@ -255,7 +255,6 @@ export class Game {
       cannonCooldowns: BASE_CANNON_MOUNTS.map(() => 0),
       rewardedCores: new Set<TeamColor>(),
       attackedUntil: 0,
-      attackers: new Map<string, number>(),
     }));
     this.cores = world.bases.map(({ team, x, y }) => ({ team, storedAt: team, pos: { x, y } }));
     for (let y = 128; y < world.size; y += 256) {
@@ -283,6 +282,10 @@ export class Game {
 
   get playerCount(): number {
     return this.ships.size;
+  }
+
+  get winningTeam(): TeamColor | undefined {
+    return this.winner;
   }
 
   teamCounts(): Partial<Record<TeamColor, number>> {
@@ -319,6 +322,7 @@ export class Game {
   }
 
   coreActionFor(id: string): "tow" | "deposit" | undefined {
+    if (this.winner) return undefined;
     const ship = this.ships.get(id);
     if (!ship || ship.hp <= 0) return undefined;
     if (this.cores.some((core) => core.carrierId === id)) {
@@ -341,6 +345,7 @@ export class Game {
   }
 
   interactCore(id: string): void {
+    if (this.winner) return;
     const ship = this.ships.get(id);
     if (!ship || ship.hp <= 0) return;
     const carried = this.cores.find((core) => core.carrierId === id);
@@ -365,6 +370,8 @@ export class Game {
         }
       }
       this.positionStoredCore(carried);
+      const stored = captured + Number(this.basePowered(ship.team));
+      if (stored > this.cores.length / 2) this.winner = ship.team;
       return;
     }
     const core = this.availableCore(ship);
@@ -412,10 +419,9 @@ export class Game {
     }));
   }
 
-  private damageBase(base: Base, amount: number, duration?: number, attackerId?: string): void {
+  private damageBase(base: Base, amount: number, duration?: number): void {
     if (base.shield <= 0 && base.armor <= 0) return;
     base.attackedUntil = this.clockMs + BASE_ATTACK_WARNING_MS;
-    if (attackerId) base.attackers.set(attackerId, base.attackedUntil);
     if (base.shield > 0) {
       base.shield = Math.max(0, base.shield - amount * (duration ?? 1));
       return;
@@ -426,7 +432,7 @@ export class Game {
   }
 
   private updateBases(dt: number): void {
-    const range = VIEW_SIZE / 2 - SHIP_RADIUS;
+    const range = VIEW_SIZE / 2;
     for (const base of this.bases) {
       const factor = 1 + CORE_BONUS * this.capturedCores(base.team);
       const maxShield = BASE_SHIELD_MAX * factor;
@@ -434,29 +440,25 @@ export class Game {
         base.shield = Math.min(maxShield,
           base.shield + (SHIELD_REGEN_MIN + SHIELD_REGEN_RANGE * base.shield / maxShield) * dt);
       }
+      if (!this.basePowered(base.team)) continue;
       const targets: { id: string; x: number; y: number }[] = [];
-      const powered = this.basePowered(base.team);
-      for (const [id, until] of base.attackers) {
-        const ship = this.ships.get(id);
-        if (!ship || ship.hp <= 0 || until <= this.clockMs) {
-          base.attackers.delete(id);
-          continue;
-        }
-        if (!powered || ship.team === base.team) continue;
+      for (const ship of this.ships.values()) {
+        if (ship.hp <= 0 || ship.team === base.team) continue;
         const x = wrapDelta(ship.x - base.x, this.worldSize);
         const y = wrapDelta(ship.y - base.y, this.worldSize);
         if (Math.abs(x) <= range && Math.abs(y) <= range && Math.hypot(x, y) + SHIP_RADIUS > TEAM_BASE_RADIUS) {
-          targets.push({ id, x, y });
+          targets.push({ id: ship.id, x, y });
         }
       }
-      if (!powered) continue;
       for (const [i, mount] of BASE_CANNON_MOUNTS.entries()) {
+        const outwardX = Math.cos(mount.angle);
+        const outwardY = Math.sin(mount.angle);
         let closest: (typeof targets)[number] | undefined;
         let closestDistance = Infinity;
         for (const target of targets) {
           const dx = target.x - mount.x;
           const dy = target.y - mount.y;
-          if (dx * mount.x + dy * mount.y < -TIME_EPSILON) continue;
+          if (dx * outwardX + dy * outwardY < -TIME_EPSILON) continue;
           const distance = dx * dx + dy * dy;
           if (distance < closestDistance) {
             closest = target;
@@ -537,7 +539,7 @@ export class Game {
 
   removeShip(id: string): void {
     const ship = this.ships.get(id);
-    if (ship) this.dropCore(ship);
+    if (ship && !this.winner) this.dropCore(ship);
     this.ships.delete(id);
   }
 
@@ -668,6 +670,7 @@ export class Game {
   }
 
   step(dt: number): void {
+    if (this.winner) return;
     this.tick++;
     this.clockMs += dt * 1000;
     this.weaponFires = [];
@@ -874,7 +877,7 @@ export class Game {
         if (target) {
           if (target.team !== shot.team) this.damage(target, shot.damage);
         } else if (targetBase) {
-          this.damageBase(targetBase, shot.damage, undefined, shot.ownerId);
+          this.damageBase(targetBase, shot.damage);
         } else if (asteroidIndex >= 0) {
           this.hitAsteroid(asteroidIndex, shot.vx, shot.vy, {
             x: wrap(shot.pos.x + dx * hitTime, this.worldSize),
@@ -964,7 +967,7 @@ export class Game {
     for (const base of this.bases) {
       const radius = base.shield > 0 ? TEAM_BASE_RADIUS : base.armor > 0 ? BASE_ARMOR_RADIUS : 0;
       if (base.team !== owner?.team && radius > 0 && this.distanceFrom(pos, base) <= radius + MISSILE_BLAST_RADIUS) {
-        this.damageBase(base, missile.damage, undefined, owner?.id);
+        this.damageBase(base, missile.damage);
       }
     }
     const shielded = (p: Vec2) => activeShields.some((base) =>
@@ -1047,7 +1050,7 @@ export class Game {
         points.push({ ...pos });
         if (targetBase) {
           const multiplier = targetBase.shield > 0 ? LASER_SHIELD_MULTIPLIER : 1;
-          this.damageBase(targetBase, dps * potency * multiplier, dt, s.id);
+          this.damageBase(targetBase, dps * potency * multiplier, dt);
         }
         const hitShip: Ship | undefined = target;
         if (hitShip) {

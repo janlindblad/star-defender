@@ -1,17 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BASE_ARMOR_MAX, BASE_ARMOR_THRESHOLD, BASE_SHIELD_MAX, TEAM_BASES, type TeamColor } from "@star-defender/shared";
+import { BASE_ARMOR_MAX, BASE_ARMOR_THRESHOLD, BASE_SHIELD_MAX, type GameSize, type TeamColor } from "@star-defender/shared";
 import { Game } from "./game";
 
-function setup(): Game {
-  const game = new Game();
+function setup(size?: GameSize): Game {
+  const game = new Game(size);
   game["asteroids"].length = 0;
   for (const base of game["bases"]) base.cannonCooldowns.fill(Infinity);
   return game;
 }
 
 function position(game: Game, id: string, team: TeamColor): void {
-  const base = TEAM_BASES.find((entry) => entry.team === team)!;
+  const base = game["bases"].find((entry) => entry.team === team)!;
   Object.assign(game["ships"].get(id)!, { x: base.x, y: base.y, vx: 0, vy: 0 });
 }
 
@@ -27,6 +27,12 @@ test("claiming a breached core disables cannons and respawns; returning it resto
   game.addShip("blue", "Blue", {}, "blue");
   const red = game["bases"].find((base) => base.team === "red")!;
   position(game, "blue", "red");
+  Object.assign(game["ships"].get("blue")!, { x: red.x + 400 });
+  red.cannonCooldowns.fill(0);
+  game["updateBases"](0.01);
+  assert.ok(game["shots"].some((shot) => shot.ownerId.startsWith("base:red:")));
+  game["shots"].length = 0;
+  position(game, "blue", "red");
   assert.equal(game.coreActionFor("blue"), undefined);
   red.shield = 0;
   assert.equal(game.coreActionFor("blue"), undefined, "armor must also be breached");
@@ -36,6 +42,7 @@ test("claiming a breached core disables cannons and respawns; returning it resto
   assert.equal(game.basesFor().find((base) => base.team === "red")!.powered, false);
   assert.equal(game.coresFor().find((core) => core.team === "red")!.carrierId, "blue");
   red.cannonCooldowns.fill(0);
+  Object.assign(game["ships"].get("blue")!, { x: red.x + 400 });
   game["updateBases"](0.01);
   assert.equal(game["shots"].some((shot) => shot.ownerId.startsWith("base:red:")), false);
 
@@ -92,7 +99,6 @@ test("deposited cores stack buffs, reward present teammates once, and can be sto
   assert.equal(game.progressionFor("late")!.skillPoints, 6);
   position(game, "red", "red");
   Object.assign(game["ships"].get("red")!, { x: blue.x + 400, y: blue.y });
-  game["damageBase"](blue, 1, undefined, "red");
   blue.cannonCooldowns.fill(0);
   game["updateBases"](0.01);
   const cannonShot = game["shots"].find((shot) => shot.ownerId.startsWith("base:blue:"))!;
@@ -116,4 +122,34 @@ test("deposited cores stack buffs, reward present teammates once, and can be sto
   assert.equal(blue.shield, 0, "a buff must not restore a destroyed shield");
   assert.equal(game.progressionFor("blue")!.skillPoints, 26);
   assert.equal(game.progressionFor("late")!.skillPoints, 6);
+});
+
+test("a strict majority of stored cores ends the match in every world size", () => {
+  for (const [size, captures] of [["small", 1], ["medium", 2], ["large", 4]] as const) {
+    const game = setup(size);
+    game.addShip("red", "Red", {}, "red");
+    const opponents = game.basesFor().map(({ team }) => team).filter((team) => team !== "red");
+    for (const [i, team] of opponents.slice(0, captures).entries()) {
+      breach(game, team);
+      position(game, "red", team);
+      game.interactCore("red");
+      assert.equal(game.coreActionFor("red"), undefined, "the core is still in transit");
+      assert.equal(game.winningTeam, undefined, "towed cores cannot win, even with half the cores already stored");
+      position(game, "red", "red");
+      game.interactCore("red");
+      assert.equal(game.winningTeam, i + 1 === captures ? "red" : undefined);
+    }
+
+    const cores = game.coresFor();
+    const tick = game.tick;
+    game.step(1);
+    assert.equal(game.tick, tick);
+    game.addShip("blue", "Blue", {}, "blue");
+    breach(game, "red");
+    position(game, "blue", "red");
+    assert.equal(game.coreActionFor("blue"), undefined);
+    game.interactCore("blue");
+    assert.deepEqual(game.coresFor(), cores);
+    assert.equal(game.winningTeam, "red");
+  }
 });

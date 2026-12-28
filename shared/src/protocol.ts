@@ -180,7 +180,7 @@ export type ClientMessage =
 export type ServerMessage =
   | { type: "welcome"; id: string; size: GameSize }
   | { type: "teams"; size: GameSize; counts: Partial<Record<TeamColor, number>> }
-  | { type: "join-rejected"; reason: "team-unavailable" }
+  | { type: "join-rejected"; reason: "team-unavailable" | "match-ended" }
   /** Ships, asteroids, and shots visible to the receiving player. */
   | { type: "upgrade-result"; attribute: UpgradeAttribute; success: true }
   | { type: "upgrade-result"; attribute: UpgradeAttribute; success: false; reason: UpgradeFailureReason }
@@ -196,6 +196,7 @@ export type ServerMessage =
       bases: BaseState[];
       cores: EnergyCoreState[];
       coreAction?: "tow" | "deposit";
+      winningTeam?: TeamColor;
       asteroids: AsteroidState[];
       upgradeDrops: UpgradeDropState[];
       wormholes: WormholeState[];
