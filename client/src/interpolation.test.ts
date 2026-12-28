@@ -13,6 +13,8 @@ test("ship interpolation preserves state fields and interpolates velocity, throt
     angle: 0,
     hp: 80,
     maxHp: 100,
+    armor: 30,
+    armorThreshold: 5,
     throttle: 0.4,
     aimOffset: 0,
   };
@@ -23,6 +25,8 @@ test("ship interpolation preserves state fields and interpolates velocity, throt
     angle: Math.PI / 2,
     hp: 60,
     maxHp: 120,
+    armor: 20,
+    armorThreshold: 4.5,
     throttle: 1,
     aimOffset: -Math.PI / 2,
   };

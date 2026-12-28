@@ -1,6 +1,7 @@
 import {
   SERVER_PORT,
   DEFAULT_TEAM,
+  MAX_ARMOR,
   MISSILE_CAPACITY,
   TEAM_COLORS,
   UPGRADE_DEFINITIONS,
@@ -12,6 +13,7 @@ import {
   type ClientMessage,
   type InputState,
   type PlayerProgression,
+  type ShipState,
   type ServerMessage,
   type TeamColor,
 } from "@star-defender/shared";
@@ -42,6 +44,10 @@ const infoWeapon = document.getElementById("info-weapon") as HTMLElement;
 const infoBoost = document.getElementById("info-boost") as HTMLElement;
 const hpBar = document.getElementById("hp-bar") as HTMLElement;
 const hpFill = document.getElementById("hp-fill") as HTMLElement;
+const armorBar = document.getElementById("armor-bar") as HTMLElement;
+const armorFill = document.getElementById("armor-fill") as HTMLElement;
+const infoArmor = document.getElementById("info-armor") as HTMLElement;
+const infoArmorThreshold = document.getElementById("info-armor-threshold") as HTMLElement;
 
 /** Holding an aim key turns the turret continuously after the initial 2° nudge. */
 const AIM_HOLD_DELAY_MS = 150;
@@ -339,7 +345,7 @@ function setUpgradeMenuOpen(open: boolean): void {
 }
 
 /** The light player info in the side panels: pilot, team, hit points and skill points. */
-function showPilotInfo(me: { name: string; team: TeamColor; hp: number; maxHp: number } | undefined): void {
+function showPilotInfo(me: ShipState | undefined): void {
   infoName.textContent = me?.name ?? "-";
   infoTeam.textContent = me ? me.team : "";
   infoTeam.style.color = me ? TEAM_COLORS[me.team] : "";
@@ -350,6 +356,12 @@ function showPilotInfo(me: { name: string; team: TeamColor; hp: number; maxHp: n
   hpFill.style.backgroundColor = me ? hpColor(me.hp, me.maxHp) : "";
   hpBar.setAttribute("aria-valuenow", me ? String(me.hp) : "0");
   hpBar.setAttribute("aria-valuemax", me ? String(me.maxHp) : "0");
+  const armor = me ? Math.max(0, Math.min(MAX_ARMOR, me.armor)) : 0;
+  infoArmor.textContent = me ? `${Number(armor.toFixed(1))} / ${MAX_ARMOR}` : "-";
+  infoArmorThreshold.textContent = me ? Number(me.armorThreshold.toFixed(2)).toString() : "-";
+  armorFill.style.width = `${(armor / MAX_ARMOR) * 100}%`;
+  armorBar.setAttribute("aria-valuenow", String(Number(armor.toFixed(1))));
+  armorBar.setAttribute("aria-valuemax", String(MAX_ARMOR));
   if (!me) {
     infoPoints.textContent = "-";
     infoWeapon.textContent = "-";

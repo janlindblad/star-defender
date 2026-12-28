@@ -27,6 +27,9 @@ export const TICK_RATE = 30;
 export const MAX_SPEED = 500;
 
 export const MAX_HP = 25;
+export const MAX_ARMOR = 30;
+export const ARMOR_THRESHOLD = 5;
+export const ARMOR_THRESHOLD_RETENTION = 0.9;
 export const SHIP_THRUST = 100;
 export const SHIP_TURN_RATE = 0.875;
 export const SHIP_MAX_SPEED = 125;

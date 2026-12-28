@@ -28,6 +28,9 @@ export interface ShipState {
   hp: number;
   /** Maximum hit points; varies with the ship's hull upgrades. */
   maxHp: number;
+  /** Armor hit points and current damage threshold. */
+  armor: number;
+  armorThreshold: number;
   /** Engine output, 0 (off) to 1 (full thrust); builds while thrust is held. Drives the engine flame. */
   throttle: number;
 }

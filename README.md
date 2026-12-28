@@ -89,6 +89,9 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   base shields, and the IAO stop shots without taking damage. Ordinary asteroids split into two fragments
   90° apart until they are too small to split again. Once the last piece is destroyed, the original
   asteroid respawns at a clear point in a fixed pattern away from all team bases.
+- Ships spawn with 30 armor HP and a damage threshold of 5. Hits at or below the threshold do no damage;
+  larger hits lose the threshold amount and damage armor first. Each penetrating hit lowers the threshold
+  by 10%. Once armor is depleted, remaining and future damage hits the hull. Armor and its threshold reset on respawn.
 - Add `?debug` to the client URL to show the timing diagnostics and a line from your ship to the IAO.
 - The client ([`client/src/render.ts`](./client/src/render.ts)) shows a fixed square 900×900 viewport centered on the
   player's own ship, renders nearby asteroids, and interpolates between server snapshots. Shared constants and wrap math

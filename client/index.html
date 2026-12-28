@@ -31,8 +31,9 @@
       .panel .info { display: grid; gap: 6px; font-size: 14px; color: #c8d3e6; }
       .panel .info strong { color: #fff; }
       .panel .info-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #8a97b5; }
-      #hp-bar { height: 10px; border-radius: 5px; background: #1c2540; overflow: hidden; }
+      #hp-bar, #armor-bar { height: 10px; border-radius: 5px; background: #1c2540; overflow: hidden; }
       #hp-fill { height: 100%; width: 0; background: #4f8; transition: width 0.15s, background-color 0.15s; }
+      #armor-fill { height: 100%; width: 0; background: #55bfff; transition: width 0.15s; }
       #flight-controls { display: grid; gap: 8px; }
       #flight-controls button { padding: 8px 10px; cursor: pointer; }
       .touch-controls { display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, minmax(52px, 1fr)); grid-template-areas: "al th ar bo" "tl fi tr bo"; gap: 6px; max-width: 240px; width: 100%; margin: 0 auto; }
@@ -41,6 +42,12 @@
       .touch-button.touch-boost { font-size: 9px; }
       .touch-button.active { background: #2a6; border-color: #4f8; color: #fff; }
       .touch-button.touch-fire.active { background: #d44; border-color: #f88; }
+      @media (orientation: portrait) {
+        .panel { padding: 6px; gap: 4px; }
+        .panel .info { gap: 2px; font-size: 12px; }
+        .touch-controls { grid-template-rows: repeat(2, minmax(44px, 1fr)); gap: 4px; }
+        .touch-button { min-height: 44px; }
+      }
       #login { position: fixed; inset: 0; display: flex; overflow: auto; background: rgba(0, 0, 0, 0.85); }
       #login form { display: flex; flex-direction: column; gap: 12px; width: min(360px, calc(100% - 32px)); margin: auto; padding: 16px 0; }
       #login h1 { margin: 0 0 8px; text-align: center; }
@@ -84,6 +91,10 @@
           <div class="info-label">Hull</div>
           <div id="hp-bar" role="progressbar" aria-label="Hit points" aria-valuemin="0"><div id="hp-fill"></div></div>
           <div><strong id="info-hp">-</strong></div>
+          <div class="info-label">Armor</div>
+          <div id="armor-bar" role="progressbar" aria-label="Armor hit points" aria-valuemin="0"><div id="armor-fill"></div></div>
+          <div><strong id="info-armor">-</strong></div>
+          <div>Damage threshold: <strong id="info-armor-threshold">-</strong></div>
           <div><span class="info-label">Boost (Shift)</span> <strong id="info-boost">-</strong></div>
         </section>
         <div class="touch-mount"></div>
