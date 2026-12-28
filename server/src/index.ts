@@ -96,6 +96,7 @@ setInterval(() => {
     send(ws, {
       type: "state",
       tick: game.tick,
+      time: now,
       ships: game.snapshotFor(id),
       asteroids: game.asteroidsFor(id),
       respawnIn: game.respawnIn(id),

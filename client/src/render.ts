@@ -10,9 +10,9 @@ import {
   type ShipState,
 } from "@star-defender/shared";
 
-/** Remote state is rendered this far in the past so there are two snapshots to interpolate between. */
-const INTERPOLATION_DELAY_MS = 80;
-const MAX_SNAPSHOTS = 20;
+import { SnapshotTimeline } from "./timeline";
+
+const MAX_SNAPSHOTS = 40;
 const GRID_STEP = 256;
 const STAR_CELL = 128;
 
@@ -72,6 +72,10 @@ function asteroidSeed(id: string): number {
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private snapshots: Snapshot[] = [];
+  /** Remote state is rendered slightly in the past, by an automatically adapting delay. */
+  private timeline = new SnapshotTimeline();
+  /** Show timing diagnostics in the HUD (`?debug` in the URL). */
+  private debug = new URLSearchParams(location.search).has("debug");
   playerCount = 0;
   /** Seconds until respawn while the player's own ship is destroyed. */
   respawnIn: number | undefined;
@@ -80,9 +84,14 @@ export class Renderer {
     this.ctx = canvas.getContext("2d")!;
   }
 
-  pushSnapshot(ships: ShipState[], asteroids: AsteroidState[], time = performance.now()): void {
+  pushSnapshot(
+    ships: ShipState[],
+    asteroids: AsteroidState[],
+    serverTime: number,
+    arrival = performance.now(),
+  ): void {
     this.snapshots.push({
-      time,
+      time: this.timeline.stamp(serverTime, arrival),
       ships: new Map(ships.map((s) => [s.id, s])),
       asteroids: new Map(asteroids.map((asteroid) => [asteroid.id, asteroid])),
     });
@@ -91,12 +100,13 @@ export class Renderer {
 
   reset(): void {
     this.snapshots = [];
+    this.timeline.reset();
   }
 
   private sample(now: number): { ships: ShipState[]; asteroids: AsteroidState[] } {
     const snaps = this.snapshots;
     if (snaps.length === 0) return { ships: [], asteroids: [] };
-    const t = now - INTERPOLATION_DELAY_MS;
+    const t = this.timeline.renderTime(now);
     let i = snaps.length - 1;
     while (i > 0 && snaps[i].time > t) i--;
     const a = snaps[i];
@@ -262,6 +272,13 @@ export class Renderer {
     ctx.fillText(`x ${Math.round(me.pos.x)}  y ${Math.round(me.pos.y)}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 22);
     ctx.fillText(`ships in view ${this.playerCount}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 42);
     ctx.fillText(`hp ${me.hp}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 62);
+    if (this.debug) {
+      ctx.fillText(
+        `delay ${Math.round(this.timeline.delayMs)} ms  jitter ${Math.round(this.timeline.jitterMs)} ms`,
+        -VIEW_SIZE / 2 + 12,
+        -VIEW_SIZE / 2 + 82,
+      );
+    }
 
     if (me.hp <= 0) {
       ctx.textAlign = "center";

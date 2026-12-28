@@ -43,6 +43,8 @@ export type ServerMessage =
   | {
       type: "state";
       tick: number;
+      /** Server clock in ms when this state was simulated; lets clients smooth out network jitter. */
+      time: number;
       ships: ShipState[];
       asteroids: AsteroidState[];
       /** Whole seconds until respawn; only present while the receiving player's ship is destroyed. */
