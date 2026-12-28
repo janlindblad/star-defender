@@ -199,6 +199,8 @@ export class Game {
         const rebound = 1.6 * closingSpeed;
         ship.vx -= rebound * dx;
         ship.vy -= rebound * dy;
+        this.damage(ship, contactAngle(ship, -dx, -dy), -closingSpeed);
+        if (ship.hp <= 0) break;
       }
     }
   }

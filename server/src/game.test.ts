@@ -155,7 +155,7 @@ test("asteroids are included in nearby snapshots across the world seam", () => {
   assert.deepEqual(game.asteroidsFor("missing"), []);
 });
 
-test("a ship is pushed out and rebounds when it collides with an asteroid", () => {
+test("a ship is pushed out, rebounds, and takes impact damage from an asteroid", () => {
   const game = new Game();
   game.addShip("a", "A");
   const internals = game as any;
@@ -172,6 +172,7 @@ test("a ship is pushed out and rebounds when it collides with an asteroid", () =
   asteroid.radius = 50;
   ship.x = asteroid.pos.x - asteroid.radius - 16 - 1;
   ship.y = asteroid.pos.y;
+  ship.angle = 0;
   ship.vx = 100;
   ship.vy = 0;
 
@@ -179,4 +180,5 @@ test("a ship is pushed out and rebounds when it collides with an asteroid", () =
 
   assert.ok(wrapDelta(ship.x - asteroid.pos.x, WORLD_WIDTH) <= -(asteroid.radius + 16));
   assert.ok(ship.vx < 0, "ship should rebound away from the asteroid");
+  assert.ok(ship.hp < 100, "ship should take damage from the impact");
 });
