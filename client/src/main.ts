@@ -511,7 +511,12 @@ function showBaseInfo(me: ShipState | undefined, bases: BaseState[], nowMs: numb
 
 function showWeapon(progress: PlayerProgression | undefined, alive: boolean): void {
   const pending = progress?.pendingWeapon;
-  const pattern = progress?.upgrades.cannonPattern ?? 0;
+  const pattern = progress
+    ? Math.min(
+      progress.upgrades.cannonPattern + (progress.allAttributesBoostRemaining > 0 ? 10 : 0),
+      UPGRADE_MAX_RANKS.cannonPattern ?? Infinity,
+    )
+    : 0;
   cannonModeControl.classList.toggle("hidden", !progress || pattern === 0);
   cannonMode.disabled = !alive;
   for (let i = 0; i < cannonMode.options.length; i++) {

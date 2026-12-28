@@ -82,7 +82,9 @@ const STATIONARY_SPLIT_SPEED = 12;
 const UPGRADE_DROP_CHANCE = 0.2;
 const UPGRADE_IAO_CHANCE = 0.05;
 const ALL_ATTRIBUTES_DROP_CHANCE = 0.2;
+const HIGHEST_ATTRIBUTE_DROP_CHANCE = 0.2;
 const ALL_ATTRIBUTES_RANK_BONUS = 10;
+const HIGHEST_ATTRIBUTE_RANK_BONUS = 5;
 const ALL_ATTRIBUTES_DURATION_MS = 10_000;
 const UPGRADE_DROP_RADIUS = 18;
 const IAO_RADIUS = 42;
@@ -550,7 +552,7 @@ export class Game {
 
   selectCannonMode(id: string, mode: CannonMode): void {
     const ship = this.ships.get(id);
-    if (!ship || ship.hp <= 0 || CANNON_MODES.indexOf(mode) > ship.upgrades.cannonPattern) return;
+    if (!ship || ship.hp <= 0 || CANNON_MODES.indexOf(mode) > this.shipUpgradeRank(ship, "cannonPattern")) return;
     ship.cannonMode = mode;
   }
 
@@ -726,9 +728,12 @@ export class Game {
             pos: { ...asteroid.pos },
             radius: UPGRADE_DROP_RADIUS,
             angle: 0,
-            kind: dropTypeRoll < UPGRADE_IAO_CHANCE + ALL_ATTRIBUTES_DROP_CHANCE
-              ? "allAttributes"
-              : "attribute",
+            kind:
+              dropTypeRoll < UPGRADE_IAO_CHANCE + ALL_ATTRIBUTES_DROP_CHANCE
+                ? "allAttributes"
+                : dropTypeRoll < UPGRADE_IAO_CHANCE + ALL_ATTRIBUTES_DROP_CHANCE + HIGHEST_ATTRIBUTE_DROP_CHANCE
+                  ? "highestAttribute"
+                  : "attribute",
           });
         }
       }
@@ -1085,7 +1090,7 @@ export class Game {
   }
 
   private shipUpgradeRank(ship: Ship, attribute: UpgradeAttribute): number {
-    const boost = this.hasAllAttributesBoost(ship) && attribute !== "cannonPattern"
+    const boost = this.hasAllAttributesBoost(ship)
       ? ALL_ATTRIBUTES_RANK_BONUS
       : 0;
     return Math.min(ship.upgrades[attribute] + boost, UPGRADE_MAX_RANKS[attribute] ?? Infinity);
@@ -1099,6 +1104,9 @@ export class Game {
     for (const ship of this.ships.values()) {
       if (ship.allAttributesBoostUntilMs === 0 || this.hasAllAttributesBoost(ship)) continue;
       ship.allAttributesBoostUntilMs = 0;
+      if (CANNON_MODES.indexOf(ship.cannonMode) > ship.upgrades.cannonPattern) {
+        ship.cannonMode = CANNON_MODES[ship.upgrades.cannonPattern];
+      }
       ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
       ship.hp = Math.min(ship.hp, ship.maxHp);
     }
@@ -1120,6 +1128,24 @@ export class Game {
 
     const attributes = (Object.keys(UPGRADE_DEFINITIONS) as UpgradeAttribute[])
       .filter((attribute) => attribute !== "cannonPattern");
+    if (drop.kind === "highestAttribute") {
+      const candidates = attributes.filter(
+        (attribute) =>
+          ship.upgrades[attribute] + HIGHEST_ATTRIBUTE_RANK_BONUS <= (UPGRADE_MAX_RANKS[attribute] ?? Infinity),
+      );
+      this.upgradeDrops.splice(index, 1);
+      if (candidates.length === 0) return;
+      const highestRank = Math.max(...candidates.map((attribute) => ship.upgrades[attribute]));
+      const highestAttributes = candidates.filter((attribute) => ship.upgrades[attribute] === highestRank);
+      const attribute = highestAttributes[Math.floor(Math.random() * highestAttributes.length)];
+      const previousMaxHp = ship.maxHp;
+      ship.upgrades[attribute] += HIGHEST_ATTRIBUTE_RANK_BONUS;
+      if (attribute === "hull") {
+        ship.maxHp = this.shipUpgradeValue(ship, "hull");
+        ship.hp = Math.min(ship.maxHp, ship.hp + ship.maxHp - previousMaxHp);
+      }
+      return;
+    }
     const decreaseOptions = attributes.filter((attribute) => ship.upgrades[attribute] > 0);
     if (decreaseOptions.length === 0) return;
     const decreased = decreaseOptions[Math.floor(Math.random() * decreaseOptions.length)];

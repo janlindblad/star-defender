@@ -70,7 +70,7 @@ export interface UpgradeDropState {
   pos: Vec2;
   radius: number;
   angle: number;
-  kind: "attribute" | "allAttributes";
+  kind: "attribute" | "allAttributes" | "highestAttribute";
 }
 
 /** What an explosion effect depicts. */

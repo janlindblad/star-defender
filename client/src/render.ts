@@ -819,10 +819,15 @@ export class Renderer {
     const x = wrapDelta(drop.pos.x - camX, WORLD_WIDTH);
     const y = wrapDelta(drop.pos.y - camY, WORLD_HEIGHT);
     const allAttributes = drop.kind === "allAttributes";
+    const highestAttribute = drop.kind === "highestAttribute";
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(drop.angle);
-    ctx.shadowColor = allAttributes ? "rgba(198, 129, 255, 0.85)" : "rgba(91, 255, 190, 0.8)";
+    ctx.shadowColor = allAttributes
+      ? "rgba(198, 129, 255, 0.85)"
+      : highestAttribute
+        ? "rgba(255, 211, 91, 0.85)"
+        : "rgba(91, 255, 190, 0.8)";
     ctx.shadowBlur = 12;
     ctx.beginPath();
     ctx.moveTo(0, -drop.radius);
@@ -830,13 +835,13 @@ export class Renderer {
     ctx.lineTo(0, drop.radius);
     ctx.lineTo(-drop.radius, 0);
     ctx.closePath();
-    ctx.fillStyle = allAttributes ? "#46265f" : "#174f49";
-    ctx.strokeStyle = allAttributes ? "#d19aff" : "#5bffbe";
+    ctx.fillStyle = allAttributes ? "#46265f" : highestAttribute ? "#594719" : "#174f49";
+    ctx.strokeStyle = allAttributes ? "#d19aff" : highestAttribute ? "#ffd35b" : "#5bffbe";
     ctx.lineWidth = 3;
     ctx.fill();
     ctx.stroke();
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = allAttributes ? "#f5e5ff" : "#d9fff0";
+    ctx.strokeStyle = allAttributes ? "#f5e5ff" : highestAttribute ? "#fff0bb" : "#d9fff0";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(-drop.radius * 0.45, 0);
@@ -844,12 +849,12 @@ export class Renderer {
     ctx.moveTo(0, -drop.radius * 0.45);
     ctx.lineTo(0, drop.radius * 0.45);
     ctx.stroke();
-    if (allAttributes) {
+    if (allAttributes || highestAttribute) {
       ctx.fillStyle = "#fff";
       ctx.font = "bold 9px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("+10", 0, 0);
+      ctx.fillText(allAttributes ? "+10" : "+5", 0, 0);
     }
     ctx.restore();
   }

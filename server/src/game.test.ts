@@ -15,6 +15,7 @@ import {
   THROTTLE_START,
   TEAM_BASES,
   TEAM_BASE_RADIUS,
+  UPGRADE_MAX_RANKS,
   WEAPON_SWITCH_DELAY,
   WORLD_HEIGHT,
   WORLD_WIDTH,
@@ -1451,6 +1452,25 @@ test("destroying an ordinary asteroid can drop an all-attribute boost", () => {
   assert.equal(game["upgradeDrops"][0].kind, "allAttributes");
 });
 
+test("destroying an ordinary asteroid can drop a permanent highest-attribute boost", () => {
+  const game = new Game();
+  const rock = game["asteroids"].find((asteroid) => !asteroid.indomitable)!;
+  game["asteroids"].splice(0, game["asteroids"].length, rock);
+  Object.assign(rock, { pos: { x: 1000, y: 500 }, radius: 24, origin: { radius: 24 } });
+  game.addShip("a", "A", { x: 900, y: 500 }, "red");
+  const originalRandom = Math.random;
+  const randomValues = [0.1, 0.3];
+  Math.random = () => randomValues.shift() ?? 0.5;
+  try {
+    game["hitAsteroid"](0, 1, 0, { x: 980, y: 500 }, "a");
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(game["upgradeDrops"].length, 1);
+  assert.equal(game["upgradeDrops"][0].kind, "highestAttribute");
+});
+
 test("an all-attribute pickup temporarily adds ten ranks to every attribute", () => {
   const game = new Game();
   clearAsteroids(game);
@@ -1469,7 +1489,11 @@ test("an all-attribute pickup temporarily adds ten ranks to every attribute", ()
   assert.equal(ship.maxHp, 125);
   assert.equal(ship.hp, 125, "the temporary hull ranks increase current and maximum hull");
   for (const attribute of Object.keys(ship.upgrades) as Array<keyof typeof ship.upgrades>) {
-    assert.equal(game["shipUpgradeRank"](ship, attribute), ship.upgrades[attribute] + 10, attribute);
+    const expectedRank = Math.min(
+      ship.upgrades[attribute] + 10,
+      UPGRADE_MAX_RANKS[attribute] ?? Infinity,
+    );
+    assert.equal(game["shipUpgradeRank"](ship, attribute), expectedRank, attribute);
   }
   assert.equal(game.progressionFor("a")?.skillPoints, 6);
   assert.equal(game.progressionFor("a")?.upgrades.hull, 10, "temporary ranks do not change permanent upgrades");
@@ -1497,6 +1521,64 @@ test("an all-attribute pickup temporarily adds ten ranks to every attribute", ()
     assert.equal(game["shipUpgradeRank"](ship, attribute), ship.upgrades[attribute], attribute);
   }
   assert.equal(game.progressionFor("a")?.allAttributesBoostRemaining, 0);
+});
+
+test("a permanent attribute pickup adds five ranks to a random tied highest attribute", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
+  const ship = game["ships"].get("a")!;
+  ship.upgrades.engine = 15;
+  ship.upgrades.handling = 15;
+  game["upgradeDrops"].push({
+    id: "highest-attribute-test",
+    pos: { x: ship.x + 1, y: ship.y },
+    radius: 18,
+    angle: 0,
+    kind: "highestAttribute",
+  });
+  const originalRandom = Math.random;
+  Math.random = () => 0.99;
+  try {
+    game.step(1 / 120);
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(ship.upgrades.engine, 15);
+  assert.equal(ship.upgrades.handling, 20, "the selected tied highest rank gains five permanent ranks");
+  assert.equal(ship.upgrades.hull, 10);
+  assert.equal(game.progressionFor("a")?.skillPoints, 6);
+  assert.equal(game["upgradeDrops"].length, 0);
+});
+
+test("a permanent hull pickup updates maximum hull and remains effective during the temporary attribute boost", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
+  const ship = game["ships"].get("a")!;
+  ship.upgrades.hull = 11;
+  ship.allAttributesBoostUntilMs = 10_000;
+  ship.maxHp = game["shipUpgradeValue"](ship, "hull");
+  ship.hp = ship.maxHp;
+  game["upgradeDrops"].push({
+    id: "highest-hull-test",
+    pos: { x: ship.x + 1, y: ship.y },
+    radius: 18,
+    angle: 0,
+    kind: "highestAttribute",
+  });
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    game.step(1 / 120);
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(ship.upgrades.hull, 16);
+  assert.equal(ship.maxHp, 155);
+  assert.equal(ship.hp, 155);
 });
 
 test("a shot glancing off the indomitable asteroid leaves it intact and gives a brief ricochet spark", () => {
