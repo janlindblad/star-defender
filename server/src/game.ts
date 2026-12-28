@@ -6,6 +6,7 @@ import {
   WORLD_WIDTH,
   wrap,
   wrapDelta,
+  type AsteroidState,
   type InputState,
   type ShipState,
   type TeamColor,
@@ -16,6 +17,9 @@ const TURN_RATE = 3.5; // rad/s
 const THRUST = 400; // units/s^2
 const DRAG = 0.4; // fraction of velocity lost per second
 const MAX_SPEED = 500; // units/s
+const ASTEROID_AREA_PER_OBJECT = 300 * 300;
+const ASTEROID_COUNT_VARIATION = 0.2;
+const ASTEROID_MAX_SPEED = 24;
 /** Extra margin beyond the viewport within which other ships are still sent. */
 const INTEREST_MARGIN = 150;
 
@@ -43,11 +47,38 @@ interface Ship {
   input: InputState;
 }
 
+interface Asteroid extends AsteroidState {
+  vx: number;
+  vy: number;
+  rotationSpeed: number;
+}
+
 const NO_INPUT: InputState = { thrust: false, turn: 0, fire: false };
 
 export class Game {
   tick = 0;
   private ships = new Map<string, Ship>();
+  private asteroids: Asteroid[];
+
+  constructor() {
+    const averageCount = (WORLD_WIDTH * WORLD_HEIGHT) / ASTEROID_AREA_PER_OBJECT;
+    const count = Math.round(
+      averageCount * (1 - ASTEROID_COUNT_VARIATION + Math.random() * ASTEROID_COUNT_VARIATION * 2),
+    );
+    this.asteroids = Array.from({ length: count }, (_, i) => {
+      const speed = Math.random() < 0.5 ? 0 : Math.random() * ASTEROID_MAX_SPEED;
+      const direction = Math.random() * Math.PI * 2;
+      return {
+        id: `asteroid-${i}`,
+        pos: { x: Math.random() * WORLD_WIDTH, y: Math.random() * WORLD_HEIGHT },
+        radius: 28 + Math.random() * 42,
+        angle: Math.random() * Math.PI * 2,
+        vx: Math.cos(direction) * speed,
+        vy: Math.sin(direction) * speed,
+        rotationSpeed: (Math.random() < 0.5 ? -1 : 1) * (0.15 + Math.random() * 0.6),
+      };
+    });
+  }
 
   get playerCount(): number {
     return this.ships.size;
@@ -101,6 +132,7 @@ export class Game {
     const substeps = Math.max(1, Math.ceil(dt / MAX_SUBSTEP));
     const h = dt / substeps;
     for (let i = 0; i < substeps; i++) {
+      this.moveAsteroids(h);
       this.move(h);
       this.collide();
     }
@@ -108,6 +140,14 @@ export class Game {
       if (s.hp > 0) continue;
       s.respawnTimer -= dt;
       if (s.respawnTimer <= 0) this.respawn(s);
+    }
+  }
+
+  private moveAsteroids(dt: number): void {
+    for (const asteroid of this.asteroids) {
+      asteroid.angle += asteroid.rotationSpeed * dt;
+      asteroid.pos.x = wrap(asteroid.pos.x + asteroid.vx * dt, WORLD_WIDTH);
+      asteroid.pos.y = wrap(asteroid.pos.y + asteroid.vy * dt, WORLD_HEIGHT);
     }
   }
 
@@ -129,6 +169,37 @@ export class Game {
       }
       s.x = wrap(s.x + s.vx * dt, WORLD_WIDTH);
       s.y = wrap(s.y + s.vy * dt, WORLD_HEIGHT);
+      this.resolveAsteroidCollisions(s);
+    }
+  }
+
+  private resolveAsteroidCollisions(ship: Ship): void {
+    for (const asteroid of this.asteroids) {
+      let dx = wrapDelta(ship.x - asteroid.pos.x, WORLD_WIDTH);
+      let dy = wrapDelta(ship.y - asteroid.pos.y, WORLD_HEIGHT);
+      const minDistance = SHIP_RADIUS + asteroid.radius;
+      const distance = Math.hypot(dx, dy);
+      if (distance >= minDistance) continue;
+
+      if (distance === 0) {
+        dx = Math.cos(ship.angle);
+        dy = Math.sin(ship.angle);
+      } else {
+        dx /= distance;
+        dy /= distance;
+      }
+
+      ship.x = wrap(asteroid.pos.x + dx * minDistance, WORLD_WIDTH);
+      ship.y = wrap(asteroid.pos.y + dy * minDistance, WORLD_HEIGHT);
+
+      const relativeVx = ship.vx - asteroid.vx;
+      const relativeVy = ship.vy - asteroid.vy;
+      const closingSpeed = relativeVx * dx + relativeVy * dy;
+      if (closingSpeed < 0) {
+        const rebound = 1.6 * closingSpeed;
+        ship.vx -= rebound * dx;
+        ship.vy -= rebound * dy;
+      }
     }
   }
 
@@ -237,6 +308,20 @@ export class Game {
       }
     }
     return result;
+  }
+
+  /** Asteroids within the viewer's (wrapped) viewport plus a margin. */
+  asteroidsFor(viewerId: string): AsteroidState[] {
+    const viewer = this.ships.get(viewerId);
+    if (!viewer) return [];
+    const half = VIEW_SIZE / 2 + INTEREST_MARGIN;
+    return this.asteroids
+      .filter(
+        (asteroid) =>
+          Math.abs(wrapDelta(asteroid.pos.x - viewer.x, WORLD_WIDTH)) <= half + asteroid.radius &&
+          Math.abs(wrapDelta(asteroid.pos.y - viewer.y, WORLD_HEIGHT)) <= half + asteroid.radius,
+      )
+      .map(({ id, pos, radius, angle }) => ({ id, pos: { ...pos }, radius, angle }));
   }
 }
 

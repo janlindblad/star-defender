@@ -141,7 +141,7 @@ form.addEventListener("submit", (e) => {
     } else if (msg.type === "state") {
       renderer.playerCount = msg.ships.length;
       renderer.respawnIn = msg.respawnIn;
-      renderer.pushSnapshot(msg.ships);
+      renderer.pushSnapshot(msg.ships, msg.asteroids);
     }
   });
   socket.addEventListener("close", () => {

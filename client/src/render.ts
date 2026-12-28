@@ -6,6 +6,7 @@ import {
   WORLD_WIDTH,
   wrap,
   wrapDelta,
+  type AsteroidState,
   type ShipState,
 } from "@star-defender/shared";
 
@@ -18,6 +19,7 @@ const STAR_CELL = 128;
 interface Snapshot {
   time: number;
   ships: Map<string, ShipState>;
+  asteroids: Map<string, AsteroidState>;
 }
 
 function hash(x: number, y: number): number {
@@ -51,6 +53,22 @@ function interpolate(a: ShipState, b: ShipState, t: number): ShipState {
   };
 }
 
+function interpolateAsteroid(a: AsteroidState, b: AsteroidState, t: number): AsteroidState {
+  return {
+    id: b.id,
+    radius: b.radius,
+    pos: {
+      x: wrap(a.pos.x + wrapDelta(b.pos.x - a.pos.x, WORLD_WIDTH) * t, WORLD_WIDTH),
+      y: wrap(a.pos.y + wrapDelta(b.pos.y - a.pos.y, WORLD_HEIGHT) * t, WORLD_HEIGHT),
+    },
+    angle: lerpAngle(a.angle, b.angle, t),
+  };
+}
+
+function asteroidSeed(id: string): number {
+  return [...id].reduce((seed, char) => Math.imul(seed ^ char.charCodeAt(0), 16777619), 2166136261) >>> 0;
+}
+
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private snapshots: Snapshot[] = [];
@@ -62,8 +80,12 @@ export class Renderer {
     this.ctx = canvas.getContext("2d")!;
   }
 
-  pushSnapshot(ships: ShipState[], time = performance.now()): void {
-    this.snapshots.push({ time, ships: new Map(ships.map((s) => [s.id, s])) });
+  pushSnapshot(ships: ShipState[], asteroids: AsteroidState[], time = performance.now()): void {
+    this.snapshots.push({
+      time,
+      ships: new Map(ships.map((s) => [s.id, s])),
+      asteroids: new Map(asteroids.map((asteroid) => [asteroid.id, asteroid])),
+    });
     if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
   }
 
@@ -71,21 +93,29 @@ export class Renderer {
     this.snapshots = [];
   }
 
-  private sample(now: number): ShipState[] {
+  private sample(now: number): { ships: ShipState[]; asteroids: AsteroidState[] } {
     const snaps = this.snapshots;
-    if (snaps.length === 0) return [];
+    if (snaps.length === 0) return { ships: [], asteroids: [] };
     const t = now - INTERPOLATION_DELAY_MS;
     let i = snaps.length - 1;
     while (i > 0 && snaps[i].time > t) i--;
     const a = snaps[i];
     const b = snaps[i + 1];
-    if (!b || t <= a.time) return [...a.ships.values()];
+    if (!b || t <= a.time) {
+      return { ships: [...a.ships.values()], asteroids: [...a.asteroids.values()] };
+    }
     const alpha = Math.min(1, (t - a.time) / (b.time - a.time));
-    return [...b.ships.values()].map((s) => {
-      const prev = a.ships.get(s.id);
-      // Don't interpolate across a death/respawn teleport.
-      return prev && prev.hp > 0 && s.hp > 0 ? interpolate(prev, s, alpha) : s;
-    });
+    return {
+      ships: [...b.ships.values()].map((s) => {
+        const prev = a.ships.get(s.id);
+        // Don't interpolate across a death/respawn teleport.
+        return prev && prev.hp > 0 && s.hp > 0 ? interpolate(prev, s, alpha) : s;
+      }),
+      asteroids: [...b.asteroids.values()].map((asteroid) => {
+        const prev = a.asteroids.get(asteroid.id);
+        return prev ? interpolateAsteroid(prev, asteroid, alpha) : asteroid;
+      }),
+    };
   }
 
   draw(myId: string, now = performance.now()): void {
@@ -101,7 +131,7 @@ export class Renderer {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const ships = this.sample(now);
+    const { ships, asteroids } = this.sample(now);
     const me = ships.find((s) => s.id === myId);
     if (!me) return;
 
@@ -116,6 +146,7 @@ export class Renderer {
 
     const cam = me.pos;
     this.drawBackground(cam.x, cam.y);
+    for (const asteroid of asteroids) this.drawAsteroid(asteroid, cam.x, cam.y);
     for (const s of ships) this.drawShip(s, cam.x, cam.y);
     this.drawHud(me);
   }
@@ -194,6 +225,33 @@ export class Renderer {
     ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
     ctx.fillStyle = hpColor(s.hp);
     ctx.fillRect(barX, barY, (barW * s.hp) / MAX_HP, barH);
+  }
+
+  private drawAsteroid(asteroid: AsteroidState, camX: number, camY: number): void {
+    const { ctx } = this;
+    const x = wrapDelta(asteroid.pos.x - camX, WORLD_WIDTH);
+    const y = wrapDelta(asteroid.pos.y - camY, WORLD_HEIGHT);
+    const seed = asteroidSeed(asteroid.id);
+    const points = 11;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(asteroid.angle);
+    ctx.beginPath();
+    for (let i = 0; i < points; i++) {
+      const angle = (i / points) * Math.PI * 2;
+      const variation = 0.78 + hash(seed + i * 31, seed - i * 17) * 0.32;
+      const px = Math.cos(angle) * asteroid.radius * variation;
+      const py = Math.sin(angle) * asteroid.radius * variation;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#35404d";
+    ctx.strokeStyle = "#9ba9b8";
+    ctx.lineWidth = 2;
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawHud(me: ShipState): void {
