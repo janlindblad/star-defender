@@ -22,6 +22,7 @@ import {
   type WeaponType,
 } from "@star-defender/shared";
 import { TurretAim } from "./aim";
+import { canInteractWithCore } from "./core";
 import { BaseAlertTracker, baseBearing } from "./base-status";
 import { HoldTracker } from "./hold-tracker";
 import { watchLayout } from "./layout";
@@ -284,6 +285,22 @@ window.addEventListener("keydown", (e) => {
     setUpgradeMenuOpen(false);
     return;
   }
+  if (e.code === "KeyE") {
+    const editable = e.target instanceof HTMLElement &&
+      !!e.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+    if (canInteractWithCore({
+      playing: !!myId && ws?.readyState === WebSocket.OPEN,
+      overlayOpen: upgradeMenuOpen || infoRight.classList.contains("open"),
+      repeat: e.repeat,
+      modified: e.ctrlKey || e.altKey || e.metaKey,
+      editable,
+    })) {
+      e.preventDefault();
+      const msg: ClientMessage = { type: "core-interact" };
+      ws!.send(JSON.stringify(msg));
+    }
+    return;
+  }
   if (e.code === "KeyB" && myId && playerProgression?.inBase) {
     e.preventDefault();
     if (!e.repeat) setUpgradeMenuOpen(!upgradeMenuOpen);
@@ -459,16 +476,18 @@ function showBaseInfo(me: ShipState | undefined, bases: BaseState[], nowMs: numb
     baseArrowShaft.setAttribute("x2", String(half - 8));
     baseArrowHead.setAttribute("points", `${half},0 ${half - 14},-9 ${half - 14},9`);
   }
-  const shield = base ? Math.max(0, Math.min(BASE_SHIELD_MAX, base.shield)) : 0;
-  const armor = base ? Math.max(0, Math.min(BASE_ARMOR_MAX, base.armor)) : 0;
-  baseShield.textContent = base ? `${Math.round(shield)} / ${BASE_SHIELD_MAX}` : "-";
-  baseArmor.textContent = base ? `${Math.round(armor)} / ${BASE_ARMOR_MAX}` : "-";
-  baseShieldFill.style.width = `${(shield / BASE_SHIELD_MAX) * 100}%`;
-  baseArmorFill.style.width = `${(armor / BASE_ARMOR_MAX) * 100}%`;
+  const maxShield = base?.maxShield ?? BASE_SHIELD_MAX;
+  const maxArmor = base?.maxArmor ?? BASE_ARMOR_MAX;
+  const shield = base ? Math.max(0, Math.min(maxShield, base.shield)) : 0;
+  const armor = base ? Math.max(0, Math.min(maxArmor, base.armor)) : 0;
+  baseShield.textContent = base ? `${Math.round(shield)} / ${maxShield}` : "-";
+  baseArmor.textContent = base ? `${Math.round(armor)} / ${maxArmor}` : "-";
+  baseShieldFill.style.width = `${(shield / maxShield) * 100}%`;
+  baseArmorFill.style.width = `${(armor / maxArmor) * 100}%`;
   baseShieldBar.setAttribute("aria-valuenow", String(Math.round(shield)));
-  baseShieldBar.setAttribute("aria-valuemax", String(BASE_SHIELD_MAX));
+  baseShieldBar.setAttribute("aria-valuemax", String(maxShield));
   baseArmorBar.setAttribute("aria-valuenow", String(Math.round(armor)));
-  baseArmorBar.setAttribute("aria-valuemax", String(BASE_ARMOR_MAX));
+  baseArmorBar.setAttribute("aria-valuemax", String(maxArmor));
   const alert = baseAlerts.update(base, nowMs);
   if (baseInfo.dataset.alert !== alert.level) baseInfo.dataset.alert = alert.level;
   if (alert.flashMs) baseInfo.style.setProperty("--flash", `${alert.flashMs}ms`);
@@ -601,6 +620,8 @@ function connect(): void {
       showWeapon(msg.player, !!me && me.hp > 0);
       renderer.playerCount = msg.ships.length;
       renderer.respawnIn = msg.respawnIn;
+      renderer.basePowered = msg.bases?.find((base) => base.team === me?.team)?.powered;
+      renderer.coreAction = msg.coreAction;
       // A server that predates explosions omits the field.
       renderer.pushSnapshot(
         msg.ships,
@@ -613,6 +634,7 @@ function connect(): void {
         msg.missiles ?? [],
         msg.beams ?? [],
         msg.bases ?? [],
+        msg.cores ?? [],
       );
       updateUpgradeMenu(msg.player, me?.boosting === true);
     } else if (msg.type === "upgrade-result") {

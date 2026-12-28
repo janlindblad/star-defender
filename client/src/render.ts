@@ -1,7 +1,5 @@
 import {
-  BASE_ARMOR_MAX,
   BASE_ARMOR_RADIUS,
-  BASE_SHIELD_MAX,
   EXPLOSION_DURATION_MS,
   EXPLOSION_REACH,
   LASER_BOUNCE_LOSS,
@@ -20,6 +18,7 @@ import {
   type AsteroidState,
   type BaseState,
   type BeamState,
+  type EnergyCoreState,
   type ExplosionState,
   type MissileState,
   type ShipState,
@@ -28,6 +27,7 @@ import {
 } from "@star-defender/shared";
 
 import { drawExplosion } from "./explosion";
+import { drawCore, interpolateCore, respawnMessage } from "./core";
 import { interpolateAsteroid, interpolateMissile, interpolatePosition, interpolateShip } from "./interpolation";
 import stationUrl from "../../assets/station.svg";
 import {
@@ -54,6 +54,7 @@ stationImage.src = stationUrl;
 interface Snapshot {
   time: number;
   bases: BaseState[];
+  cores: Map<EnergyCoreState["team"], EnergyCoreState>;
   ships: Map<string, ShipState>;
   asteroids: Map<string, AsteroidState>;
   upgradeDrops: Map<string, UpgradeDropState>;
@@ -96,6 +97,8 @@ export class Renderer {
   private fpsSince = 0;
   /** Seconds until respawn while the player's own ship is destroyed. */
   respawnIn: number | undefined;
+  basePowered: boolean | undefined;
+  coreAction: "tow" | "deposit" | undefined;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext("2d")!;
@@ -112,11 +115,13 @@ export class Renderer {
     missiles: MissileState[] = [],
     beams: BeamState[] = [],
     bases: BaseState[] = [],
+    cores: EnergyCoreState[] = [],
   ): void {
     const time = this.timeline.stamp(serverTime, arrival);
     this.snapshots.push({
       time,
       bases,
+      cores: new Map(cores.map((core) => [core.team, core])),
       ships: new Map(ships.map((s) => [s.id, s])),
       asteroids: new Map(asteroids.map((asteroid) => [asteroid.id, asteroid])),
       upgradeDrops: new Map(upgradeDrops.map((drop) => [drop.id, drop])),
@@ -145,6 +150,9 @@ export class Renderer {
     this.turretAngles.clear();
     this.explosions.clear();
     this.timeline.reset();
+    this.basePowered = undefined;
+    this.coreAction = undefined;
+    this.respawnIn = undefined;
   }
 
   /** Set a turret's rotation relative to its ship's heading, in radians; positive angles turn clockwise on screen. */
@@ -157,6 +165,7 @@ export class Renderer {
 
   private sample(now: number): {
     bases: BaseState[];
+    cores: EnergyCoreState[];
     ships: ShipState[];
     asteroids: AsteroidState[];
     upgradeDrops: UpgradeDropState[];
@@ -167,7 +176,7 @@ export class Renderer {
   } {
     const snaps = this.snapshots;
     if (snaps.length === 0) {
-      return { bases: [], ships: [], asteroids: [], upgradeDrops: [], shots: [], missiles: [], beams: [], time: 0 };
+      return { bases: [], cores: [], ships: [], asteroids: [], upgradeDrops: [], shots: [], missiles: [], beams: [], time: 0 };
     }
     const t = this.timeline.renderTime(now);
     let i = snaps.length - 1;
@@ -177,6 +186,7 @@ export class Renderer {
     if (!b || t <= a.time) {
       return {
         bases: a.bases,
+        cores: [...a.cores.values()],
         ships: [...a.ships.values()],
         asteroids: [...a.asteroids.values()],
         upgradeDrops: [...a.upgradeDrops.values()],
@@ -190,6 +200,7 @@ export class Renderer {
     return {
       time: t,
       bases: alpha < 0.5 ? a.bases : b.bases,
+      cores: [...b.cores.values()].map((core) => interpolateCore(a.cores.get(core.team), core, alpha)),
       ships: [...b.ships.values()].map((s) => {
         const prev = a.ships.get(s.id);
         // Don't interpolate across a death/respawn teleport.
@@ -237,7 +248,7 @@ export class Renderer {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const { bases, ships, asteroids, upgradeDrops, shots, missiles, beams, time } = this.sample(now);
+    const { bases, cores, ships, asteroids, upgradeDrops, shots, missiles, beams, time } = this.sample(now);
     const me = ships.find((s) => s.id === myId);
     if (!me) return;
     // Fit the square logical viewport into the window, centered on the player's ship.
@@ -258,6 +269,7 @@ export class Renderer {
     }
     for (const asteroid of asteroids) this.drawAsteroid(asteroid, cam.x, cam.y);
     for (const drop of upgradeDrops) this.drawUpgradeDrop(drop, cam.x, cam.y);
+    for (const core of cores) drawCore(ctx, core, ships, cam.x, cam.y, time);
     for (const s of ships) this.drawShip(s, cam.x, cam.y, s === me ? localAim : undefined);
     ctx.fillStyle = "#fff";
     for (const { pos } of shots) {
@@ -419,8 +431,8 @@ export class Renderer {
         const barX = x - barWidth / 2;
         const barY = y - TEAM_BASE_RADIUS + 39;
         const bars = [
-          { label: "Shield", value: state.shield, max: BASE_SHIELD_MAX, color: "#5bdcff" },
-          { label: "Armor", value: state.armor, max: BASE_ARMOR_MAX, color: "#ffbc5b" },
+          { label: "Shield", value: state.shield, max: state.maxShield, color: "#5bdcff" },
+          { label: "Armor", value: state.armor, max: state.maxArmor, color: "#ffbc5b" },
         ];
         ctx.font = "11px system-ui, sans-serif";
         bars.forEach((bar, i) => {
@@ -428,7 +440,7 @@ export class Renderer {
           ctx.fillStyle = "rgba(0,0,0,0.75)";
           ctx.fillRect(barX - 1, top - 1, barWidth + 2, 15);
           ctx.fillStyle = bar.color;
-          ctx.fillRect(barX, top, barWidth * Math.max(0, Math.min(1, bar.value / bar.max)), 13);
+          ctx.fillRect(barX, top, barWidth * (bar.max > 0 ? Math.max(0, Math.min(1, bar.value / bar.max)) : 0), 13);
           ctx.fillStyle = "#fff";
           ctx.fillText(`${bar.label} ${Math.ceil(bar.value)} / ${bar.max}`, x, top + 11);
         });
@@ -775,14 +787,19 @@ export class Renderer {
     if (me.hp <= 0) {
       ctx.textAlign = "center";
       const countdown = this.respawnIn ?? 0;
-      if (countdown > 0) {
+      if (countdown > 0 || this.basePowered === false) {
         ctx.fillStyle = "#f66";
         ctx.font = "bold 36px system-ui, sans-serif";
         ctx.fillText("Destroyed", 0, 200);
       }
       ctx.fillStyle = "#fff";
       ctx.font = "18px system-ui, sans-serif";
-      ctx.fillText(countdown > 0 ? `Respawning in ${countdown} s` : "Waiting for a clear spawn at your base", 0, 234);
+      ctx.fillText(respawnMessage(this.basePowered, this.respawnIn), 0, 234);
+    } else if (this.coreAction) {
+      ctx.textAlign = "center";
+      ctx.font = "bold 20px system-ui, sans-serif";
+      ctx.fillStyle = "#fff";
+      ctx.fillText(this.coreAction === "tow" ? "Tow (E)" : "Deposit (E)", 0, 200);
     }
   }
 }

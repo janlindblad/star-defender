@@ -18,8 +18,19 @@ export interface BaseState {
   team: TeamColor;
   shield: number;
   armor: number;
+  maxShield: number;
+  maxArmor: number;
+  powered: boolean;
+  capturedCores: number;
   armorThreshold: number;
   cannonAngles: number[];
+}
+
+export interface EnergyCoreState {
+  team: TeamColor;
+  pos: Vec2;
+  carrierId?: string;
+  storedAt?: TeamColor;
 }
 
 export interface ShipState {
@@ -135,6 +146,7 @@ export type ClientMessage =
   | { type: "upgrade"; attribute: UpgradeAttribute }
   | { type: "refund"; attribute: UpgradeAttribute }
   | { type: "weapon"; weapon: WeaponType }
+  | { type: "core-interact" }
   | ({ type: "input" } & InputState);
 
 /** Messages sent from server to client. */
@@ -154,6 +166,8 @@ export type ServerMessage =
       time: number;
       ships: ShipState[];
       bases: BaseState[];
+      cores: EnergyCoreState[];
+      coreAction?: "tow" | "deposit";
       asteroids: AsteroidState[];
       upgradeDrops: UpgradeDropState[];
       /** Effects in progress near the receiving player: ship explosions, rock debris, ... */

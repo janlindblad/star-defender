@@ -65,6 +65,9 @@ function parseMessage(data: unknown): ClientMessage | undefined {
   if (msg?.type === "weapon" && isWeaponType(msg.weapon)) {
     return { type: "weapon", weapon: msg.weapon };
   }
+  if (msg?.type === "core-interact") {
+    return { type: "core-interact" };
+  }
   if (
     msg?.type === "input" &&
     typeof msg.thrust === "boolean" &&
@@ -121,6 +124,8 @@ wss.on("connection", (ws) => {
       );
     } else if (msg.type === "weapon" && players.has(id)) {
       game.selectWeapon(id, msg.weapon);
+    } else if (msg.type === "core-interact" && players.has(id)) {
+      game.interactCore(id);
     } else if (msg.type === "input" && players.has(id)) {
       const { thrust, turn, fire, boost, aimOffset, steer } = msg;
       const input: InputState = { thrust, turn, fire, boost, aimOffset, steer };
@@ -153,6 +158,8 @@ setInterval(() => {
       time: now,
       ships: game.snapshotFor(id),
       bases: game.basesFor(),
+      cores: game.coresFor(),
+      coreAction: game.coreActionFor(id),
       asteroids: game.asteroidsFor(id),
       upgradeDrops: game.upgradeDropsFor(id),
       explosions: game.explosionsFor(id),

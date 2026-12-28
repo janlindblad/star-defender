@@ -51,3 +51,9 @@ test("a repaired or respawned base does not trigger a warning", () => {
   tracker.update(undefined, 20100);
   assert.equal(tracker.update({ shield: 50, armor: 600 }, 20200).level, "none");
 });
+
+test("armor warnings use the boosted maximum", () => {
+  const tracker = new BaseAlertTracker(1000, 600);
+  tracker.update({ shield: 0, armor: 900, maxArmor: 900 }, 0);
+  assert.equal(tracker.update({ shield: 0, armor: 200, maxArmor: 900 }, 10).level, "critical");
+});

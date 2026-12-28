@@ -61,7 +61,7 @@ export class BaseAlertTracker {
     this.armorHitAt = -Infinity;
   }
 
-  update(base: Pick<BaseState, "shield" | "armor"> | undefined, nowMs: number): BaseAlert {
+  update(base: (Pick<BaseState, "shield" | "armor"> & Partial<Pick<BaseState, "maxArmor">>) | undefined, nowMs: number): BaseAlert {
     if (!base) {
       this.reset();
       return { level: "none", flashMs: 0 };
@@ -71,9 +71,10 @@ export class BaseAlertTracker {
     this.lastShield = base.shield;
     this.lastArmor = base.armor;
 
-    const armorFraction = base.armor / this.armorMax;
+    const armorMax = base.maxArmor ?? this.armorMax;
+    const armorFraction = base.armor / armorMax;
     const armorHit = nowMs - this.armorHitAt < ARMOR_ALERT_MS;
-    if (armorFraction <= CRITICAL_FRACTION && base.armor < this.armorMax) return { level: "critical", flashMs: 350 };
+    if (armorFraction <= CRITICAL_FRACTION && base.armor < armorMax) return { level: "critical", flashMs: 350 };
     if (armorHit) return { level: "armor", flashMs: armorFraction <= LOW_FRACTION ? 700 : 1200 };
     if (nowMs - this.shieldHitAt < SHIELD_ALERT_MS) return { level: "shield", flashMs: 1600 };
     return { level: "none", flashMs: 0 };

@@ -40,6 +40,7 @@ import {
   upgradeValue,
   type AsteroidState,
   type BaseState,
+  type EnergyCoreState,
   type BeamState,
   type ExplosionKind,
   type ExplosionState,
@@ -105,6 +106,10 @@ const BASE_REPAIR_RATE = 0.1;
 const SHIELD_REGEN_MIN = 3;
 const SHIELD_REGEN_RANGE = 27;
 const BASE_CANNON_RADIUS = BASE_ARMOR_RADIUS - 10;
+const CORE_INTERACT_DISTANCE = 85;
+const CORE_TOW_DISTANCE = 60;
+const CORE_BONUS = 0.2;
+const CORE_SKILL_POINTS = 10;
 /** Spawn slots inside a team base are spaced so ships leave a hull-sized gap between them. */
 const SPAWN_SPACING = SHIP_RADIUS * 3 + 4;
 const SPAWN_LIMIT = (TEAM_BASE_RADIUS - SHIP_RADIUS) / SPAWN_SPACING;
@@ -178,10 +183,11 @@ interface Shot extends ShotState {
   remaining: number;
 }
 
-interface Base extends BaseState {
+interface Base extends Omit<BaseState, "maxShield" | "maxArmor" | "powered" | "capturedCores"> {
   x: number;
   y: number;
   cannonCooldowns: number[];
+  rewardedCores: Set<TeamColor>;
 }
 
 const NO_INPUT: InputState = { thrust: false, turn: 0, fire: false };
@@ -196,6 +202,10 @@ export class Game {
     armorThreshold: BASE_ARMOR_THRESHOLD,
     cannonAngles: [0, Math.PI / 2, Math.PI, -Math.PI / 2],
     cannonCooldowns: [0, 0, 0, 0],
+    rewardedCores: new Set<TeamColor>(),
+  }));
+  private cores: EnergyCoreState[] = TEAM_BASES.map(({ team, x, y }) => ({
+    team, storedAt: team, pos: { x, y },
   }));
   private asteroids: Asteroid[];
   private upgradeDrops: UpgradeDropState[] = [];
@@ -242,10 +252,116 @@ export class Game {
   }
 
   basesFor(): BaseState[] {
-    return this.bases.map(({ team, shield, armor, armorThreshold, cannonAngles }) => ({
-      team, shield, armor, armorThreshold: armor > 0 ? armorThreshold : 0,
-      cannonAngles: [...cannonAngles],
-    }));
+    return this.bases.map((base) => {
+      const { team, shield, armor, armorThreshold, cannonAngles } = base;
+      const capturedCores = this.capturedCores(team);
+      return {
+        team, shield, armor, armorThreshold: armor > 0 ? armorThreshold : 0,
+        cannonAngles: [...cannonAngles],
+        capturedCores, powered: this.basePowered(team),
+        maxShield: BASE_SHIELD_MAX * (1 + CORE_BONUS * capturedCores),
+        maxArmor: BASE_ARMOR_MAX * (1 + CORE_BONUS * capturedCores),
+      };
+    });
+  }
+
+  private capturedCores(team: TeamColor): number {
+    return this.cores.filter((core) => core.storedAt === team && core.team !== team).length;
+  }
+
+  private basePowered(team: TeamColor): boolean {
+    return this.cores.some((core) => core.team === team && core.storedAt === team);
+  }
+
+  coresFor(): EnergyCoreState[] {
+    return this.cores.map((core) => ({ ...core, pos: { ...core.pos } }));
+  }
+
+  coreActionFor(id: string): "tow" | "deposit" | undefined {
+    const ship = this.ships.get(id);
+    if (!ship || ship.hp <= 0) return undefined;
+    if (this.cores.some((core) => core.carrierId === id)) {
+      return this.isInTeamBase(ship) ? "deposit" : undefined;
+    }
+    return this.availableCore(ship) ? "tow" : undefined;
+  }
+
+  private availableCore(ship: Ship): EnergyCoreState | undefined {
+    return this.cores
+      .filter((core) => {
+        if (core.carrierId || core.storedAt === ship.team || distanceFrom(ship, core.pos) > CORE_INTERACT_DISTANCE) {
+          return false;
+        }
+        if (!core.storedAt) return true;
+        const base = this.bases.find((entry) => entry.team === core.storedAt)!;
+        return base.shield <= 0 && base.armor <= 0;
+      })
+      .sort((a, b) => distanceFrom(ship, a.pos) - distanceFrom(ship, b.pos))[0];
+  }
+
+  interactCore(id: string): void {
+    const ship = this.ships.get(id);
+    if (!ship || ship.hp <= 0) return;
+    const carried = this.cores.find((core) => core.carrierId === id);
+    if (carried) {
+      if (!this.isInTeamBase(ship)) return;
+      carried.carrierId = undefined;
+      carried.storedAt = ship.team;
+      const base = this.bases.find((entry) => entry.team === ship.team)!;
+      const captured = this.capturedCores(ship.team);
+      if (carried.team === ship.team) {
+        base.shield = BASE_SHIELD_MAX * (1 + CORE_BONUS * captured);
+        base.armor = BASE_ARMOR_MAX * (1 + CORE_BONUS * captured);
+        base.armorThreshold = BASE_ARMOR_THRESHOLD;
+      } else {
+        if (base.shield > 0) base.shield += BASE_SHIELD_MAX * CORE_BONUS;
+        if (base.armor > 0) base.armor += BASE_ARMOR_MAX * CORE_BONUS;
+        if (!base.rewardedCores.has(carried.team)) {
+          base.rewardedCores.add(carried.team);
+          for (const teammate of this.ships.values()) {
+            if (teammate.team === ship.team) teammate.skillPoints += CORE_SKILL_POINTS;
+          }
+        }
+      }
+      this.positionStoredCore(carried);
+      return;
+    }
+    const core = this.availableCore(ship);
+    if (!core) return;
+    const previousBase = core.storedAt
+      ? this.bases.find((base) => base.team === core.storedAt)
+      : undefined;
+    core.storedAt = undefined;
+    core.carrierId = ship.id;
+    if (previousBase) {
+      const factor = 1 + CORE_BONUS * this.capturedCores(previousBase.team);
+      previousBase.shield = Math.min(previousBase.shield, BASE_SHIELD_MAX * factor);
+      previousBase.armor = Math.min(previousBase.armor, BASE_ARMOR_MAX * factor);
+    }
+    this.positionTowedCore(core, ship);
+  }
+
+  private positionStoredCore(core: EnergyCoreState): void {
+    const base = teamBase(core.storedAt!);
+    const index = TEAM_BASES.findIndex((entry) => entry.team === core.team);
+    const angle = index * Math.PI * 2 / TEAM_BASES.length;
+    const radius = core.team === core.storedAt ? 0 : 55;
+    core.pos = { x: wrap(base.x + radius * Math.cos(angle), WORLD_WIDTH), y: wrap(base.y + radius * Math.sin(angle), WORLD_HEIGHT) };
+  }
+
+  private positionTowedCore(core: EnergyCoreState, ship: Ship): void {
+    core.pos = {
+      x: wrap(ship.x - Math.cos(ship.angle) * CORE_TOW_DISTANCE, WORLD_WIDTH),
+      y: wrap(ship.y - Math.sin(ship.angle) * CORE_TOW_DISTANCE, WORLD_HEIGHT),
+    };
+  }
+
+  private dropCore(ship: Ship): void {
+    const core = this.cores.find((entry) => entry.carrierId === ship.id);
+    if (core) {
+      core.pos = { x: ship.x, y: ship.y };
+      core.carrierId = undefined;
+    }
   }
 
   private barriers(): { x: number; y: number; team: TeamColor; radius: number }[] {
@@ -268,10 +384,13 @@ export class Game {
   private updateBases(dt: number): void {
     const range = VIEW_SIZE / 2 + TEAM_BASE_RADIUS;
     for (const base of this.bases) {
+      const factor = 1 + CORE_BONUS * this.capturedCores(base.team);
+      const maxShield = BASE_SHIELD_MAX * factor;
       if (base.shield > 0) {
-        base.shield = Math.min(BASE_SHIELD_MAX,
-          base.shield + (SHIELD_REGEN_MIN + SHIELD_REGEN_RANGE * base.shield / BASE_SHIELD_MAX) * dt);
+        base.shield = Math.min(maxShield,
+          base.shield + (SHIELD_REGEN_MIN + SHIELD_REGEN_RANGE * base.shield / maxShield) * dt);
       }
+      if (!this.basePowered(base.team)) continue;
       for (let i = 0; i < base.cannonAngles.length; i++) {
         const mountAngle = i * Math.PI / 2;
         const x = wrap(base.x + Math.cos(mountAngle) * BASE_CANNON_RADIUS, WORLD_WIDTH);
@@ -298,7 +417,7 @@ export class Game {
         this.shots.push({
           id: `shot-${this.nextShotId++}`, ownerId: `base:${base.team}:${i}`, team: base.team,
           pos: { x, y }, vx: Math.cos(angle) * SHOT_SPEED, vy: Math.sin(angle) * SHOT_SPEED,
-          damage: 2 * upgradeValue("shotDamage", STARTING_UPGRADE_RANK), remaining: SHOT_LIFETIME,
+          damage: 2 * upgradeValue("shotDamage", STARTING_UPGRADE_RANK) * factor, remaining: SHOT_LIFETIME,
         });
         base.cannonCooldowns[i] = 1;
       }
@@ -356,6 +475,8 @@ export class Game {
   }
 
   removeShip(id: string): void {
+    const ship = this.ships.get(id);
+    if (ship) this.dropCore(ship);
     this.ships.delete(id);
   }
 
@@ -445,6 +566,10 @@ export class Game {
       this.collideAsteroids();
       this.move(h);
       this.collide();
+      for (const core of this.cores) {
+        const carrier = core.carrierId ? this.ships.get(core.carrierId) : undefined;
+        if (carrier) this.positionTowedCore(core, carrier);
+      }
       this.moveShots(h);
       this.moveMissiles(h);
     }
@@ -1151,6 +1276,7 @@ export class Game {
     }
     ship.hp -= amount;
     if (ship.hp <= 0) {
+      this.dropCore(ship);
       this.addExplosion("ship", { x: ship.x, y: ship.y }, ship.vx, ship.vy, SHIP_RADIUS, ship.team);
       ship.hp = 0;
       ship.respawnTimer = RESPAWN_DELAY;
@@ -1166,6 +1292,7 @@ export class Game {
   }
 
   private trySpawn(ship: Ship, angle?: number): void {
+    if (!this.basePowered(ship.team)) return;
     const base = teamBase(ship.team);
     const liveShips = [...this.ships.values()].filter((other) => other.hp > 0);
     for (const offset of SPAWN_OFFSETS) {
