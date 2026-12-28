@@ -95,6 +95,7 @@ interface Ship {
   /** Seconds until respawn while destroyed (hp is 0), otherwise 0. */
   respawnTimer: number;
   shotCooldown: number;
+  firePressed: boolean;
   /** Simulated time of the last asteroid bump effect, to keep a ship rubbing along a rock from spamming them. */
   lastBumpMs: number;
   input: InputState;
@@ -182,6 +183,7 @@ export class Game {
       upgrades,
       respawnTimer: 0,
       shotCooldown: 0,
+      firePressed: false,
       lastBumpMs: -Infinity,
       input: NO_INPUT,
     };
@@ -202,7 +204,10 @@ export class Game {
 
   setInput(id: string, input: InputState): void {
     const ship = this.ships.get(id);
-    if (ship) ship.input = input;
+    if (ship) {
+      if (input.fire && !ship.input.fire) ship.firePressed = true;
+      ship.input = input;
+    }
   }
 
   progressionFor(id: string): PlayerProgression | undefined {
@@ -445,9 +450,10 @@ export class Game {
     for (const s of this.ships.values()) {
       if (s.hp > 0) {
         s.angle += s.input.turn * upgradeValue("handling", s.upgrades.handling) * dt;
-        if (s.input.fire && s.shotCooldown <= TIME_EPSILON) {
-          const nx = Math.cos(s.angle);
-          const ny = Math.sin(s.angle);
+        if ((s.input.fire || s.firePressed) && s.shotCooldown <= TIME_EPSILON) {
+          const aimAngle = s.input.aimAngle ?? s.angle;
+          const nx = Math.cos(aimAngle);
+          const ny = Math.sin(aimAngle);
           this.shots.push({
             id: `shot-${this.nextShotId++}`,
             ownerId: s.id,
@@ -464,6 +470,7 @@ export class Game {
           s.shotCooldown = 1 / upgradeValue("fireRate", s.upgrades.fireRate);
         }
       }
+      s.firePressed = false;
       s.shotCooldown = Math.max(0, s.shotCooldown - dt);
       if (s.hp <= 0) continue;
       if (s.input.thrust) {
@@ -640,6 +647,7 @@ export class Game {
           pos: { x: s.x, y: s.y },
           velocity: { x: s.vx, y: s.vy },
           angle: s.angle,
+          aimAngle: s.input.aimAngle ?? s.angle,
           hp: Math.ceil(s.hp),
           maxHp: s.maxHp,
         });

@@ -22,7 +22,11 @@ npm run dev:client   # starts the client dev server on http://localhost:5173
 
 Open the client, enter a pilot name, pick a team from the color palette and launch.
 The palette shows how many players are online on each team, and your browser remembers your pilot name and team across reloads.
-Controls: **W / ↑** thrust, **A / ←** and **D / →** turn, **Space** fire (hold to fire at your shot rate).
+Controls: **W / ↑** thrust, **A / ←** and **D / →** turn, **Space** or **left mouse button** fire
+(hold to fire at your shot rate). Flick the mouse or trackpad to aim the turrets without turning the ship.
+Aim follows the direction of the flick, not the cursor position, and stays set until you aim again.
+Tap **X** to nudge clockwise or **Z** to nudge counterclockwise by 2°. Until you aim, the turrets point
+along the ship's heading. **Lock pointer** lets you aim past the edges of the screen; **Esc** releases it.
 Open several browser tabs to see multiple players in the same world.
 
 Players who choose the same color are teammates: their ships still collide, but do not damage one another.
@@ -59,10 +63,9 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
 - The client ([`client/src/render.ts`](./client/src/render.ts)) shows a fixed square 900×900 viewport centered on the
   player's own ship, renders nearby asteroids, and interpolates between server snapshots. Shared constants and wrap math
   live in [`shared/src/world.ts`](./shared/src/world.ts).
-- Ships are drawn from [`assets/ship.svg`](./assets/ship.svg), tinted per team color, and collide as circles of
-  `SHIP_RADIUS` (32). `ship.svg` is generated from the ship on the design sheet
-  [`assets/ship-concepts.svg`](./assets/ship-concepts.svg): after editing the sheet, run `npm run sync-ship`
-  (a test fails if the two are out of sync).
+- Ships use a team-tinted [hull sprite](./assets/ship.svg) and [separate turret sprites](./assets/turrets),
+  which rotate around their mounts to follow aim. Ships collide as circles of `SHIP_RADIUS` (32).
+  After editing the [design sheet](./assets/ship-concepts.svg), run `npm run sync-ship` to regenerate the sprites.
 - A destroyed ship explodes for 3 s (flash, fireball, shockwave, sparks, fragments, smoke). Shots that split or remove an
   asteroid throw out a smaller, quieter burst of rock chips and dust (1 s / 1.5 s), a shot glancing off the
   indomitable asteroid gives a brief spark, and a hard ship-asteroid hit raises a small dust puff. The server reports

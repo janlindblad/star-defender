@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="930" height="340" viewBox="40 40 930 340" fill="none">
-  <!-- Star Defender ship sprite, generated from ship-concepts.svg by npm run sync-ship: edit the sheet, not this file.
-       Nose points along +x. Team colors read the CSS variable team-color; the client fills in each team's color. -->
+  <!-- Generated from ship-concepts.svg by npm run sync-ship. -->
   <defs>
     <style>
       .team-plate { fill: url(#teamArmor); }
@@ -64,26 +63,11 @@
     <path d="M235 111h98" stroke="#3B5066" stroke-width="5"/>
     <path d="m374 75 62 0 18 7-18 7h-62l12-7zM374 135h62l18-7-18-7h-62l12 7z" class="team-plate"/>
     <!-- Paired autocannon turrets on the forward fin mounts -->
-    <path d="M570 67h35v13h-35zM570 130h35v13h-35z" fill="#26394D" stroke="#C1CED9" stroke-width="2"/>
-    <path d="M577 63h19v10h-19zM577 137h19v10h-19z" fill="#778B9D" stroke="#D3DDE5" stroke-width="2"/>
-    <path d="M594 65h31v4h-31zM594 141h31v4h-31z" fill="#AEBECC"/>
-    <circle cx="625" cy="67" r="2.5" fill="#DCE8F2"/>
-    <circle cx="625" cy="143" r="2.5" fill="#DCE8F2"/>
+
+
     <!-- Paired laser turrets on the next fin mounts aft -->
-    <path d="M424 54h34v12h-34zM424 134h34v12h-34z" fill="#26394D" stroke="#90B9CA" stroke-width="2"/>
-    <path d="M431 49h18v10h-18zM431 141h18v10h-18z" fill="#55758A" stroke="#A6D8E9" stroke-width="2"/>
-    <path d="M447 52h34v3h-34zM447 147h34v3h-34z" fill="#72E4F4"/>
-    <circle cx="481" cy="53.5" r="2" fill="#E0FFFF"/>
-    <circle cx="481" cy="148.5" r="2" fill="#E0FFFF"/>
+
+
     <!-- Original compact missile pod, mounted on a traversing turret ring -->
-    <path d="M449 111h60l-7 9h-46z" fill="#566B80" stroke="#B8C6D2" stroke-width="2"/>
-    <ellipse cx="479" cy="111" rx="26" ry="5" fill="#8999A8" stroke="#D3DDE5" stroke-width="2"/>
-    <ellipse cx="479" cy="111" rx="15" ry="2.5" fill="#27394C"/>
-    <path d="M438 87h70l12 8v18h-82z" fill="#35495E" stroke="#C1CED9" stroke-width="2"/>
-    <path d="M447 91h53v6h-53z" fill="#8294A4"/>
-    <path d="M447 100h9v8h-9zM460 100h9v8h-9zM473 100h9v8h-9zM486 100h9v8h-9z" fill="#152536" stroke="#B5C4D0" stroke-width="1"/>
-    <path d="m448 101 5 3-5 3zM461 101l5 3-5 3zM474 101l5 3-5 3zM487 101l5 3-5 3z" fill="#F0B66A"/>
-    <path d="M438 87v25M516 94v18" stroke="#D8E1E8" stroke-opacity=".65" stroke-width="2"/>
-    <path d="M445 89h53" stroke="#E3ECF3" stroke-opacity=".65" stroke-width="2"/>
   </g>
 </svg>

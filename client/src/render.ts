@@ -22,7 +22,8 @@ import {
 } from "@star-defender/shared";
 
 import { drawExplosion } from "./explosion";
-import { SHIP_SPRITE_HEIGHT, SHIP_SPRITE_WIDTH, shipSprite } from "./ship-sprite";
+import { SHIP_SPRITE_HEIGHT, SHIP_SPRITE_WIDTH, shipSprite, turretSprite } from "./ship-sprite";
+import { SHIP_TURRETS, SHIP_VIEWBOX, type ShipTurretId } from "./ship-svg";
 import { SnapshotTimeline } from "./timeline";
 
 const MAX_SNAPSHOTS = 40;
@@ -74,6 +75,7 @@ function interpolate(a: ShipState, b: ShipState, t: number): ShipState {
     },
     maxHp: b.maxHp,
     angle: lerpAngle(a.angle, b.angle, t),
+    aimAngle: lerpAngle(a.aimAngle ?? a.angle, b.aimAngle ?? b.angle, t),
   };
 }
 
@@ -94,6 +96,7 @@ function asteroidSeed(id: string): number {
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private snapshots: Snapshot[] = [];
+  private turretAngles = new Map<string, Partial<Record<ShipTurretId, number>>>();
   /** Explosions seen so far, with their start on the smoothed timeline (ms). */
   private explosions = new Map<number, ExplosionState & { start: number }>();
   /** Remote state is rendered slightly in the past, by an automatically adapting delay. */
@@ -147,10 +150,19 @@ export class Renderer {
 
   reset(): void {
     this.snapshots = [];
+    this.turretAngles.clear();
     this.explosions.clear();
     this.timeline.reset();
     this.trailLength = 0;
     this.lastFrameTime = undefined;
+  }
+
+  /** Set a turret's rotation relative to its ship's heading, in radians; positive angles turn clockwise on screen. */
+  setTurretAngle(shipId: string, turretId: ShipTurretId, angle: number): void {
+    if (!Number.isFinite(angle)) throw new RangeError("turret angle must be finite");
+    const angles = this.turretAngles.get(shipId) ?? {};
+    angles[turretId] = angle;
+    this.turretAngles.set(shipId, angles);
   }
 
   private sample(now: number): {
@@ -204,7 +216,7 @@ export class Renderer {
     }
   }
 
-  draw(myId: string, now = performance.now(), thrusting = false): void {
+  draw(myId: string, now = performance.now(), thrusting = false, localAim?: number): void {
     this.countFrame(now);
     const { ctx, canvas } = this;
     const dpr = window.devicePixelRatio || 1;
@@ -244,7 +256,9 @@ export class Renderer {
       if (iao) this.drawDebugLineToIao(iao, cam.x, cam.y);
     }
     for (const asteroid of asteroids) this.drawAsteroid(asteroid, cam.x, cam.y);
-    for (const s of ships) this.drawShip(s, cam.x, cam.y, s.id === myId ? this.trailLength : 0);
+    for (const s of ships) {
+      this.drawShip(s, cam.x, cam.y, s === me ? this.trailLength : 0, s === me ? localAim : undefined);
+    }
     ctx.fillStyle = "#fff";
     for (const { pos } of shots) {
       ctx.beginPath();
@@ -349,7 +363,7 @@ export class Renderer {
     }
   }
 
-  private drawShip(s: ShipState, camX: number, camY: number, trailLength: number): void {
+  private drawShip(s: ShipState, camX: number, camY: number, trailLength: number, localAim?: number): void {
     if (s.hp <= 0) return; // destroyed; only the owner still receives it, for the camera position
     const { ctx } = this;
     // Position relative to the camera along the shortest wrapped path.
@@ -375,6 +389,13 @@ export class Renderer {
       ctx.fillStyle = TEAM_COLORS[s.team];
       ctx.fill();
     }
+    const aimOffset = (localAim ?? s.aimAngle ?? s.angle) - s.angle;
+    this.drawTurrets(s.id, aimOffset);
+    if (localAim !== undefined) {
+      ctx.rotate(aimOffset);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(SHIP_RADIUS + 12, -1, 8, 2);
+    }
     ctx.restore();
 
     // Name in the team's color, with a thin dark outline to stay readable over asteroids and bases.
@@ -396,6 +417,31 @@ export class Renderer {
     ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
     ctx.fillStyle = hpColor(s.hp, s.maxHp);
     ctx.fillRect(barX, barY, (barW * s.hp) / s.maxHp, barH);
+  }
+
+  private drawTurrets(shipId: string, aimOffset: number): void {
+    const { ctx } = this;
+    const angles = this.turretAngles.get(shipId);
+    const unit = SHIP_SPRITE_WIDTH / SHIP_VIEWBOX.width;
+    for (const id of Object.keys(SHIP_TURRETS) as ShipTurretId[]) {
+      const sprite = turretSprite(id);
+      if (!sprite) continue;
+
+      const pivot = SHIP_TURRETS[id];
+      const pivotX = (pivot.x - (SHIP_VIEWBOX.x + SHIP_VIEWBOX.width / 2)) * unit;
+      const pivotY = (pivot.y - (SHIP_VIEWBOX.y + SHIP_VIEWBOX.height / 2)) * unit;
+      ctx.save();
+      ctx.translate(pivotX, pivotY);
+      ctx.rotate(angles?.[id] ?? aimOffset);
+      ctx.drawImage(
+        sprite,
+        -SHIP_SPRITE_WIDTH / 2 - pivotX,
+        -SHIP_SPRITE_HEIGHT / 2 - pivotY,
+        SHIP_SPRITE_WIDTH,
+        SHIP_SPRITE_HEIGHT,
+      );
+      ctx.restore();
+    }
   }
 
   private drawAsteroid(asteroid: AsteroidState, camX: number, camY: number): void {
