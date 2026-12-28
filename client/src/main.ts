@@ -456,12 +456,13 @@ function showPilotInfo(me: ShipState | undefined): void {
   hpFill.style.backgroundColor = me ? hpColor(me.hp, me.maxHp) : "";
   hpBar.setAttribute("aria-valuenow", me ? String(me.hp) : "0");
   hpBar.setAttribute("aria-valuemax", me ? String(me.maxHp) : "0");
-  const armor = me ? Math.max(0, Math.min(MAX_ARMOR, me.armor)) : 0;
-  infoArmor.textContent = me ? `${Number(armor.toFixed(1))} / ${MAX_ARMOR}` : "-";
+  const maxArmor = me?.maxArmor ?? MAX_ARMOR;
+  const armor = me ? Math.max(0, Math.min(maxArmor, me.armor)) : 0;
+  infoArmor.textContent = me ? `${Number(armor.toFixed(1))} / ${maxArmor}` : "-";
   infoArmorThreshold.textContent = me ? Number(me.armorThreshold.toFixed(2)).toString() : "-";
-  armorFill.style.width = `${(armor / MAX_ARMOR) * 100}%`;
+  armorFill.style.width = `${(armor / maxArmor) * 100}%`;
   armorBar.setAttribute("aria-valuenow", String(Number(armor.toFixed(1))));
-  armorBar.setAttribute("aria-valuemax", String(MAX_ARMOR));
+  armorBar.setAttribute("aria-valuemax", String(maxArmor));
   if (!me) {
     infoPoints.textContent = "-";
     infoBoost.textContent = "-";

@@ -85,8 +85,10 @@ const UPGRADE_IAO_CHANCE = 0.05;
 const ALL_ATTRIBUTES_DROP_CHANCE = 0.2;
 const HIGHEST_ATTRIBUTE_DROP_CHANCE = 0.2;
 const WORMHOLE_DROP_CHANCE = 0.2;
+const ARMOR_DROP_CHANCE = 0.2;
 const ALL_ATTRIBUTES_RANK_BONUS = 10;
 const HIGHEST_ATTRIBUTE_RANK_BONUS = 5;
+const ARMOR_PICKUP_AMOUNT = 10;
 const ALL_ATTRIBUTES_DURATION_MS = 10_000;
 const UPGRADE_DROP_RADIUS = 18;
 const WORMHOLE_RADIUS = 48;
@@ -156,6 +158,7 @@ interface Ship {
   hp: number;
   maxHp: number;
   armor: number;
+  maxArmor: number;
   armorThreshold: number;
   skillPoints: number;
   asteroidPoints: number;
@@ -481,6 +484,7 @@ export class Game {
       hp: maxHp,
       maxHp,
       armor: MAX_ARMOR,
+      maxArmor: MAX_ARMOR,
       armorThreshold: ARMOR_THRESHOLD,
       skillPoints: STARTING_SKILL_POINTS,
       asteroidPoints: 0,
@@ -740,6 +744,12 @@ export class Game {
         ) {
           this.createWormhole(asteroid.pos);
         } else {
+          const armorDropThreshold =
+            UPGRADE_IAO_CHANCE +
+            ALL_ATTRIBUTES_DROP_CHANCE +
+            HIGHEST_ATTRIBUTE_DROP_CHANCE +
+            WORMHOLE_DROP_CHANCE +
+            ARMOR_DROP_CHANCE;
           this.upgradeDrops.push({
             id: `upgrade-${this.nextUpgradeDropId++}`,
             pos: { ...asteroid.pos },
@@ -750,7 +760,9 @@ export class Game {
                 ? "allAttributes"
                 : dropTypeRoll < UPGRADE_IAO_CHANCE + ALL_ATTRIBUTES_DROP_CHANCE + HIGHEST_ATTRIBUTE_DROP_CHANCE
                   ? "highestAttribute"
-                  : "attribute",
+                  : dropTypeRoll < armorDropThreshold
+                    ? "armor"
+                    : "attribute",
           });
         }
       }
@@ -1146,6 +1158,14 @@ export class Game {
 
   private collectUpgradeDrop(index: number, ship: Ship): void {
     const drop = this.upgradeDrops[index];
+    if (drop.kind === "armor") {
+      this.upgradeDrops.splice(index, 1);
+      const restored = Math.min(ARMOR_PICKUP_AMOUNT, ship.maxArmor - ship.armor);
+      ship.armor += restored;
+      ship.maxArmor += ARMOR_PICKUP_AMOUNT - restored;
+      return;
+    }
+
     if (drop.kind === "allAttributes") {
       this.upgradeDrops.splice(index, 1);
       const alreadyBoosted = this.hasAllAttributesBoost(ship);
@@ -1557,7 +1577,7 @@ export class Game {
       ship.vy = 0;
       ship.angle = angle ?? Math.random() * Math.PI * 2;
       ship.hp = ship.maxHp;
-      ship.armor = MAX_ARMOR;
+      ship.armor = ship.maxArmor;
       ship.armorThreshold = ARMOR_THRESHOLD;
       ship.boostCharge = 1;
       return;
@@ -1591,6 +1611,7 @@ export class Game {
           hp: Math.ceil(s.hp),
           maxHp: s.maxHp,
           armor: s.armor,
+          maxArmor: s.maxArmor,
           armorThreshold: s.armor > 0 ? s.armorThreshold : 0,
           throttle: s.throttle,
           boosting: s.boosting,

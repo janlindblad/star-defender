@@ -1377,6 +1377,54 @@ test("collecting an upgrade adjusts two different attributes without spending sk
   assert.equal(game["upgradeDrops"].length, 0);
 });
 
+test("collecting an armor pickup restores 10 armor and increases max armor by any overflow", () => {
+  for (const [startingArmor, expectedArmor, expectedMaxArmor] of [
+    [8, 18, MAX_ARMOR],
+    [27, MAX_ARMOR, MAX_ARMOR + 7],
+    [MAX_ARMOR, MAX_ARMOR, MAX_ARMOR + 10],
+  ]) {
+    const game = new Game();
+    disableBaseCannons(game);
+    clearAsteroids(game);
+    game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
+    const ship = game["ships"].get("a")!;
+    ship.x = 2000;
+    ship.y = 2000;
+    ship.armor = startingArmor;
+    game["upgradeDrops"].push({
+      id: "armor-pickup",
+      pos: { x: 2000, y: 2000 },
+      radius: 18,
+      angle: 0,
+      kind: "armor",
+    });
+
+    game.step(1 / 120);
+
+    assert.equal(ship.armor, expectedArmor);
+    assert.equal(ship.maxArmor, expectedMaxArmor);
+    assert.equal(game.snapshotFor("a")[0].maxArmor, expectedMaxArmor);
+    assert.equal(game["upgradeDrops"].length, 0);
+  }
+});
+
+test("respawning refills armor to the increased maximum", () => {
+  const game = new Game();
+  disableBaseCannons(game);
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
+  const ship = game["ships"].get("a")!;
+  ship.maxArmor += 10;
+  ship.armor = 0;
+  ship.hp = 0;
+  ship.respawnTimer = 0;
+
+  game.step(1 / 120);
+
+  assert.equal(ship.armor, MAX_ARMOR + 10);
+  assert.equal(ship.maxArmor, MAX_ARMOR + 10);
+});
+
 test("destroying an ordinary asteroid can create a wormhole directly", () => {
   const game = new Game();
   const rock = game["asteroids"].find((asteroid) => !asteroid.indomitable)!;
@@ -1396,6 +1444,26 @@ test("destroying an ordinary asteroid can create a wormhole directly", () => {
   assert.equal(game["wormholes"].length, 1);
   assert.deepEqual(game["wormholes"][0].pos, { x: 1000, y: 500 });
   assert.equal(game.wormholesFor("a").length, 1);
+});
+
+test("destroying an ordinary asteroid can drop an armor pickup", () => {
+  const game = new Game();
+  const rock = game["asteroids"].find((asteroid) => !asteroid.indomitable)!;
+  game["asteroids"].splice(0, game["asteroids"].length, rock);
+  Object.assign(rock, { pos: { x: 1000, y: 500 }, radius: 24, origin: { radius: 24 } });
+  game.addShip("a", "A", { x: 900, y: 500 }, "red");
+  const originalRandom = Math.random;
+  const randomValues = [0.1, 0.75];
+  Math.random = () => randomValues.shift() ?? 0.5;
+  try {
+    game["hitAsteroid"](0, 1, 0, { x: 980, y: 500 }, "a");
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(game["upgradeDrops"].length, 1);
+  assert.equal(game["upgradeDrops"][0].kind, "armor");
+  assert.deepEqual(game["upgradeDrops"][0].pos, { x: 1000, y: 500 });
 });
 
 test("wormhole endpoints only teleport objects when another endpoint exists", () => {
