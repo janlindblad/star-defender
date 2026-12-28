@@ -155,6 +155,29 @@ test("asteroids are included in nearby snapshots across the world seam", () => {
   assert.deepEqual(game.asteroidsFor("missing"), []);
 });
 
+test("asteroids collide elastically and separate without overlapping", () => {
+  const game = new Game();
+  const asteroids = (game as any).asteroids;
+  asteroids.length = 2;
+  const [a, b] = asteroids;
+  a.pos = { x: 1000, y: 1000 };
+  b.pos = { x: 1050, y: 1000 };
+  a.radius = 30;
+  b.radius = 30;
+  a.vx = 12;
+  a.vy = 0;
+  b.vx = -12;
+  b.vy = 0;
+
+  game.step(1 / 120);
+
+  assert.ok(Math.abs(a.vx + 12) < 1e-9);
+  assert.ok(Math.abs(b.vx - 12) < 1e-9);
+  assert.ok(Math.abs(a.vx + b.vx) < 1e-9, "total momentum should be conserved");
+  assert.ok(Math.abs(a.vx ** 2 + b.vx ** 2 - 2 * 12 ** 2) < 1e-9, "kinetic energy should be conserved");
+  assert.ok(Math.abs(wrapDelta(b.pos.x - a.pos.x, WORLD_WIDTH)) >= a.radius + b.radius - 1e-9);
+});
+
 test("a ship is pushed out, rebounds, and takes impact damage from an asteroid", () => {
   const game = new Game();
   game.addShip("a", "A");

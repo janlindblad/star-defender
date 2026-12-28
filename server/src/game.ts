@@ -20,6 +20,7 @@ const MAX_SPEED = 500; // units/s
 const ASTEROID_AREA_PER_OBJECT = 300 * 300;
 const ASTEROID_COUNT_VARIATION = 0.2;
 const ASTEROID_MAX_SPEED = 24;
+const ASTEROID_RESTITUTION = 1;
 /** Extra margin beyond the viewport within which other ships are still sent. */
 const INTEREST_MARGIN = 150;
 
@@ -133,6 +134,7 @@ export class Game {
     const h = dt / substeps;
     for (let i = 0; i < substeps; i++) {
       this.moveAsteroids(h);
+      this.collideAsteroids();
       this.move(h);
       this.collide();
     }
@@ -148,6 +150,38 @@ export class Game {
       asteroid.angle += asteroid.rotationSpeed * dt;
       asteroid.pos.x = wrap(asteroid.pos.x + asteroid.vx * dt, WORLD_WIDTH);
       asteroid.pos.y = wrap(asteroid.pos.y + asteroid.vy * dt, WORLD_HEIGHT);
+    }
+  }
+
+  /** Asteroids are equal-mass circles with perfectly elastic (restitution 1) collisions. */
+  private collideAsteroids(): void {
+    for (let i = 0; i < this.asteroids.length; i++) {
+      const a = this.asteroids[i];
+      for (let j = i + 1; j < this.asteroids.length; j++) {
+        const b = this.asteroids[j];
+        const dx = wrapDelta(b.pos.x - a.pos.x, WORLD_WIDTH);
+        const dy = wrapDelta(b.pos.y - a.pos.y, WORLD_HEIGHT);
+        const minDistance = a.radius + b.radius;
+        const distance = Math.hypot(dx, dy);
+        if (distance >= minDistance) continue;
+
+        const nx = distance > 1e-6 ? dx / distance : 1;
+        const ny = distance > 1e-6 ? dy / distance : 0;
+        const push = (minDistance - distance) / 2;
+        a.pos.x = wrap(a.pos.x - nx * push, WORLD_WIDTH);
+        a.pos.y = wrap(a.pos.y - ny * push, WORLD_HEIGHT);
+        b.pos.x = wrap(b.pos.x + nx * push, WORLD_WIDTH);
+        b.pos.y = wrap(b.pos.y + ny * push, WORLD_HEIGHT);
+
+        const approach = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (approach >= 0) continue;
+
+        const impulse = (-(1 + ASTEROID_RESTITUTION) * approach) / 2;
+        a.vx -= impulse * nx;
+        a.vy -= impulse * ny;
+        b.vx += impulse * nx;
+        b.vy += impulse * ny;
+      }
     }
   }
 
