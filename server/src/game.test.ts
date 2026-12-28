@@ -273,6 +273,18 @@ test("a ship flying past the world edge reappears on the opposite side", () => {
   assert.ok(wrapped, "ship never crossed the world edge");
 });
 
+test("ship snapshots include velocity for client engine effects", () => {
+  const game = new Game();
+  game.addShip("a", "A");
+  assert.deepEqual(shipOf(game, "a").velocity, { x: 0, y: 0 });
+
+  game.setInput("a", { thrust: true, turn: 0, fire: false });
+  game.step(1 / 30);
+
+  const velocity = shipOf(game, "a").velocity;
+  assert.ok(Math.hypot(velocity.x, velocity.y) > 0);
+});
+
 test("ships near opposite edges see each other across the seam", () => {
   const game = new Game();
   game.addShip("a", "A");

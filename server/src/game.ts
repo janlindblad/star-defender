@@ -539,6 +539,7 @@ export class Game {
           name: s.name,
           team: s.team,
           pos: { x: s.x, y: s.y },
+          velocity: { x: s.vx, y: s.vy },
           angle: s.angle,
           hp: Math.ceil(s.hp),
         });
