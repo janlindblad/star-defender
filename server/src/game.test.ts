@@ -759,6 +759,28 @@ test("the IAO keeps its speed in asteroid collisions using 0.2 restitution", () 
   assert.ok(Math.abs(other.vx - 216) < 1e-9, "other asteroid should rebound with restitution 0.2");
 });
 
+test("when two IAOs collide, one merges into the other, adding half its radius and velocity", () => {
+  const game = new Game();
+  const iao = game["asteroids"].find((asteroid) => asteroid.indomitable)!;
+  const otherIao = game["createAsteroid"]({ radius: 40 }, { x: 1050, y: 1000 }, true);
+  game["asteroids"].splice(0, game["asteroids"].length, iao, otherIao);
+  Object.assign(iao, {
+    pos: { x: 1000, y: 1000 },
+    radius: 40,
+    vx: 100,
+    vy: 20,
+  });
+  Object.assign(otherIao, { radius: 40, vx: 40, vy: 60 });
+
+  game["collideAsteroids"]();
+
+  assert.deepEqual(game["asteroids"], [iao]);
+  assert.equal(iao.radius, 60);
+  assert.equal(iao.vx, 120);
+  assert.equal(iao.vy, 50);
+  assert.deepEqual(iao.pos, { x: 1025, y: 1000 });
+});
+
 test("the IAO faces the closest living player without changing velocity", () => {
   const game = new Game();
   const asteroids = game["asteroids"];

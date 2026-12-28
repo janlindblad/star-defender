@@ -94,9 +94,10 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
 - Boosting increases ramming impact through higher speed. Ramming can damage your ship as well as opponents.
   Upgrade **Boost speed** above its starting rank to split or break ordinary asteroids with a fast, head-on hit
   while boosting. The IAO cannot be broken.
-- One asteroid is the fast, indomitable IAO. It keeps its speed through collisions and collides with ships and
-  asteroids at a 0.2 restitution coefficient. It continually faces the closest living player, but only retargets its
-  velocity toward that player after collisions or when shot.
+- One asteroid is the fast, indomitable IAO. It keeps its velocity through normal collisions and collides with ships and
+  ordinary asteroids at a 0.2 restitution coefficient. When two IAOs collide, one merges into the other, adding half
+  its radius and half its velocity. It continually faces the closest living player, but only retargets its velocity
+  toward that player after other collisions or when shot.
 - Shots are solid dots that travel for up to three seconds. Enemy ships take damage, while teammates, hostile
   base shields, and the IAO stop shots without taking damage. Ordinary asteroids split into two fragments
   90° apart until they are too small to split again. Once the last piece is destroyed, the original

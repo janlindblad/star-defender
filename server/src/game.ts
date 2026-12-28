@@ -759,6 +759,18 @@ export class Game {
         const distance = Math.hypot(dx, dy);
         if (distance >= minDistance) continue;
 
+        if (a.indomitable && b.indomitable) {
+          a.pos.x = wrap(a.pos.x + dx / 2, WORLD_WIDTH);
+          a.pos.y = wrap(a.pos.y + dy / 2, WORLD_HEIGHT);
+          a.radius += b.radius / 2;
+          a.vx += b.vx / 2;
+          a.vy += b.vy / 2;
+          this.asteroids.splice(j, 1);
+          j--;
+          this.faceIaoTowardClosestPlayer(a);
+          continue;
+        }
+
         const nx = distance > 1e-6 ? dx / distance : 1;
         const ny = distance > 1e-6 ? dy / distance : 0;
         const push = (minDistance - distance) / 2;
