@@ -82,6 +82,10 @@ export class Renderer {
   /** Show timing diagnostics in the HUD (`?debug` in the URL). */
   private debug = new URLSearchParams(location.search).has("debug");
   playerCount = 0;
+  /** Rendered frames per second, averaged over about half a second. */
+  private fps = 0;
+  private fpsFrames = 0;
+  private fpsSince = 0;
   /** Seconds until respawn while the player's own ship is destroyed. */
   respawnIn: number | undefined;
 
@@ -133,7 +137,19 @@ export class Renderer {
     };
   }
 
+  private countFrame(now: number): void {
+    if (this.fpsSince === 0) this.fpsSince = now;
+    this.fpsFrames++;
+    const elapsed = now - this.fpsSince;
+    if (elapsed >= 500) {
+      this.fps = (this.fpsFrames * 1000) / elapsed;
+      this.fpsFrames = 0;
+      this.fpsSince = now;
+    }
+  }
+
   draw(myId: string, now = performance.now()): void {
+    this.countFrame(now);
     const { ctx, canvas } = this;
     const dpr = window.devicePixelRatio || 1;
     const cssW = canvas.clientWidth;
@@ -334,6 +350,7 @@ export class Renderer {
     ctx.font = "14px ui-monospace, monospace";
     ctx.textAlign = "left";
     ctx.fillText(`x ${Math.round(me.pos.x)}  y ${Math.round(me.pos.y)}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 22);
+    ctx.fillText(`${Math.round(this.fps)} fps`, -VIEW_SIZE / 2 + 160, -VIEW_SIZE / 2 + 22);
     ctx.fillText(`ships in view ${this.playerCount}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 42);
     ctx.fillText(`hp ${me.hp}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 62);
     if (this.debug) {
