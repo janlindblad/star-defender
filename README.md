@@ -28,19 +28,29 @@ Aim follows the direction of the flick, not the cursor position, then keeps that
 Tap **Z / J** to nudge counterclockwise or **X / K** to nudge clockwise by 2°; hold to keep rotating and steer
 a missile in flight. Press **C / L** to realign the turrets with the hull.
 **Lock pointer** lets you aim past the edges of the screen; **Esc** releases it.
-Press either **Shift** key (or tap **Boost**) for a forward burst, even without holding thrust. Stock boosters last
-0.75 s and take 5 s to recharge after a burst. Wait for **Ready**, then press again; holding the button does not repeat.
+Press **S** or **↓** (or tap **Boost**) for a forward burst, even without holding thrust. Stock boosters last
+0.75 s and take 5 s to recharge after a burst. The HUD and a longer engine trail show when the boost is active.
+Extra speed falls away quickly after the burst. **Boost duration** extends the burst and slows that falloff.
+**Boost recharge** refills charge faster and, above the starting rank, lets you hold Boost to burst again as soon as it refills.
 The on-screen flight buttons support thrust, boosting, turning, firing, rotating turrets and steering missiles on touch devices.
 Use any mix of keyboard, mouse and buttons; several fingers can hold different buttons at once.
 Open several browser tabs to see multiple players in the same world.
 
 ### Layout
 
-The game view is always square. On landscape screens the leftover space becomes a left and a right sidebar; on portrait
-screens it becomes a footer split into the same two halves. Each half shows light player info (pilot, team, hull,
-skill points) and the full set of on-screen controls; the base upgrade, pointer lock and return-to-lobby buttons are in
-the right half. The coordinates, frame rate and timing diagnostics are only shown with `?debug`, in the lower-left
-corner of the game view.
+The game view is always a square. The page picks whichever arrangement gives the largest square for the window
+([`client/src/layout.ts`](./client/src/layout.ts)):
+
+- **Sidebars** (wide windows): the view in the middle, and in each sidebar the info on top and a control cluster below.
+- **Strip** (near-square windows, including tablets in portrait): the view fills the top; below it a control cluster
+  sits in each corner with the pilot and ship info between them.
+- **Footer** (tall narrow windows such as phones): the view on top, the two info panels side by side, and then a
+  single control cluster (not duplicated).
+
+A control cluster has **Boost** on its own row on top (with room beside it for weapon buttons later), then rotate turrets /
+thrust / rotate turrets, then turn / fire / turn. The base upgrade, pointer lock and return-to-lobby buttons are with the
+ship info. The coordinates, frame rate and timing diagnostics are only shown with `?debug`, in the lower-left corner of
+the view.
 
 Players who choose the same color are teammates: their ships still collide, but do not damage one another.
 The eight color-coded team bases sit at equal intervals around a ring. Players join and respawn in separate,
@@ -90,11 +100,13 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
 - Boosting increases ramming impact through higher speed. Ramming can damage your ship as well as opponents.
   Upgrade **Boost speed** above its starting rank to split or break ordinary asteroids with a fast, head-on hit
   while boosting. The IAO cannot be broken.
-- One asteroid is the fast, indomitable IAO. It keeps its speed through collisions and collides with ships and
-  asteroids at a 0.2 restitution coefficient. It continually faces the closest living player, but only retargets its
-  velocity toward that player after collisions or when shot.
+- One asteroid is the fast, indomitable IAO. It keeps its velocity through normal collisions and collides with ships and
+  ordinary asteroids at a 0.2 restitution coefficient. When two IAOs collide, one merges into the other, adding half
+  its radius and half its velocity. It continually faces the closest living player, but only retargets its velocity
+  toward that player after other collisions or when shot.
 - Shots are solid dots that travel for up to three seconds. Enemy ships and hostile base defenses take damage,
-  while teammates and the IAO stop shots without taking damage. Ordinary asteroids split into two fragments
+  while teammates, hostile base shields, and the IAO stop shots without taking damage. Ordinary asteroids split into
+  two fragments
   90° apart until they are too small to split again. Once the last piece is destroyed, the original
   asteroid respawns at a clear point in a fixed pattern away from all team bases.
 - Ships spawn with 30 armor HP and a damage threshold of 5. Hits at or below the threshold do no damage;

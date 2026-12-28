@@ -41,6 +41,8 @@ export interface ShipState {
   armorThreshold: number;
   /** Engine output, 0 (off) to 1 (full thrust); builds while thrust is held. Drives the engine flame. */
   throttle: number;
+  /** The booster is currently firing. */
+  boosting?: boolean;
 }
 
 export interface AsteroidState {
@@ -117,7 +119,7 @@ export interface BeamState {
 
 export interface InputState {
   thrust: boolean;
-  /** Press to start one full boost burst once the booster is charged. */
+  /** Press for a burst; with a recharge upgrade, hold to boost again when recharged. */
   boost?: boolean;
   turn: -1 | 0 | 1;
   fire: boolean;
