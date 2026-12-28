@@ -42,7 +42,8 @@ test("all player attributes start at rank ten and expose their base and starting
     {
       hull: upgradeValue("hull", STARTING_UPGRADE_RANK + 1),
       engine: upgradeValue("engine", STARTING_UPGRADE_RANK + 1),
-      handling: upgradeValue("handling", STARTING_UPGRADE_RANK + 1),
+      // Floating point: 0.2 * 11 is not exactly 2.2.
+      handling: Number(upgradeValue("handling", STARTING_UPGRADE_RANK + 1).toFixed(9)),
       speed: upgradeValue("speed", STARTING_UPGRADE_RANK + 1),
       fireRate: upgradeValue("fireRate", STARTING_UPGRADE_RANK + 1),
       shotDamage: upgradeValue("shotDamage", STARTING_UPGRADE_RANK + 1),

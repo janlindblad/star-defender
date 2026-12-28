@@ -103,7 +103,7 @@ wss.on("connection", (ws) => {
           ? { type: "refund-result", attribute: msg.attribute, success: false, reason }
           : { type: "refund-result", attribute: msg.attribute, success: true },
       );
-    } else if (players.has(id)) {
+    } else if (msg.type === "input" && players.has(id)) {
       const input: InputState = { thrust: msg.thrust, turn: msg.turn, fire: msg.fire };
       game.setInput(id, input);
     }

@@ -68,6 +68,10 @@ function interpolate(a: ShipState, b: ShipState, t: number): ShipState {
     team: b.team,
     hp: b.hp,
     pos: interpolatePosition(a.pos, b.pos, t),
+    velocity: {
+      x: a.velocity.x + (b.velocity.x - a.velocity.x) * t,
+      y: a.velocity.y + (b.velocity.y - a.velocity.y) * t,
+    },
     maxHp: b.maxHp,
     angle: lerpAngle(a.angle, b.angle, t),
   };
