@@ -1,3 +1,5 @@
+import type { TeamColor } from "./teams";
+
 export const SERVER_PORT = 8080;
 
 export interface Vec2 {
@@ -8,6 +10,7 @@ export interface Vec2 {
 export interface ShipState {
   id: string;
   name: string;
+  team: TeamColor;
   pos: Vec2;
   /** Heading in radians; 0 points along +x, increasing clockwise on screen. */
   angle: number;
@@ -23,7 +26,7 @@ export interface InputState {
 
 /** Messages sent from client to server. */
 export type ClientMessage =
-  | { type: "join"; name: string }
+  | { type: "join"; name: string; team: TeamColor }
   | ({ type: "input" } & InputState);
 
 /** Messages sent from server to client. */

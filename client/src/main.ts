@@ -1,5 +1,8 @@
 import {
   SERVER_PORT,
+  DEFAULT_TEAM,
+  TEAM_COLORS,
+  isTeamColor,
   type ClientMessage,
   type InputState,
   type ServerMessage,
@@ -10,12 +13,33 @@ const canvas = document.getElementById("game") as HTMLCanvasElement;
 const loginEl = document.getElementById("login") as HTMLDivElement;
 const form = document.getElementById("login-form") as HTMLFormElement;
 const nameInput = document.getElementById("name") as HTMLInputElement;
+const teamSelect = document.getElementById("team") as HTMLSelectElement;
+const teamPreview = document.getElementById("team-preview") as HTMLSpanElement;
+const leaveButton = document.getElementById("leave") as HTMLButtonElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
+
+for (const team of Object.keys(TEAM_COLORS)) {
+  const option = document.createElement("option");
+  option.value = team;
+  option.textContent = team[0].toUpperCase() + team.slice(1);
+  teamSelect.append(option);
+}
+const linkTeam = new URLSearchParams(location.search).get("team");
+teamSelect.value = isTeamColor(linkTeam) ? linkTeam : DEFAULT_TEAM;
+if (linkTeam !== null && !isTeamColor(linkTeam)) {
+  statusEl.textContent = "Unknown team color in link. Please choose a team.";
+}
+function updateTeamPreview(): void {
+  if (isTeamColor(teamSelect.value)) teamPreview.style.backgroundColor = TEAM_COLORS[teamSelect.value];
+}
+teamSelect.addEventListener("change", updateTeamPreview);
+updateTeamPreview();
 
 const renderer = new Renderer(canvas);
 let ws: WebSocket | undefined;
 let myId: string | undefined;
 let lastSent: InputState | undefined;
+let returningToLobby = false;
 
 /**
  * host:port of the game server: `?server=host:port` from an invite link, else the dev
@@ -79,18 +103,33 @@ function showLogin(message: string): void {
   renderer.reset();
   statusEl.textContent = message;
   loginEl.classList.remove("hidden");
+  leaveButton.classList.add("hidden");
+  teamSelect.disabled = false;
   nameInput.focus();
 }
+
+leaveButton.addEventListener("click", () => {
+  if (ws) {
+    returningToLobby = true;
+    ws.close();
+  }
+});
 
 form.addEventListener("submit", (e) => {
   e.preventDefault();
   if (ws) return;
+  const team = teamSelect.value;
+  if (!isTeamColor(team)) {
+    statusEl.textContent = "Choose a valid team color.";
+    return;
+  }
   statusEl.textContent = "Connecting...";
+  teamSelect.disabled = true;
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   const socket = new WebSocket(`${scheme}://${serverAddress()}`);
   ws = socket;
   socket.addEventListener("open", () => {
-    const join: ClientMessage = { type: "join", name: nameInput.value };
+    const join: ClientMessage = { type: "join", name: nameInput.value, team };
     socket.send(JSON.stringify(join));
   });
   socket.addEventListener("message", (ev) => {
@@ -98,6 +137,7 @@ form.addEventListener("submit", (e) => {
     if (msg.type === "welcome") {
       myId = msg.id;
       loginEl.classList.add("hidden");
+      leaveButton.classList.remove("hidden");
     } else if (msg.type === "state") {
       renderer.playerCount = msg.ships.length;
       renderer.respawnIn = msg.respawnIn;
@@ -107,7 +147,8 @@ form.addEventListener("submit", (e) => {
   socket.addEventListener("close", () => {
     const wasPlaying = myId !== undefined;
     ws = undefined;
-    showLogin(wasPlaying ? "Disconnected from server" : "Could not connect to server");
+    showLogin(returningToLobby ? "" : wasPlaying ? "Disconnected from server" : "Could not connect to server");
+    returningToLobby = false;
   });
 });
 

@@ -64,7 +64,7 @@ test("ramming with the nose hurts the rammer less than the rear-ended ship, and 
   const game = new Game();
   // a rams b from behind: a's nose meets b's tail; both face +x.
   game.addShip("a", "A", { x: 500, y: 500, angle: 0, vx: 200 });
-  game.addShip("b", "B", { x: 533, y: 500, angle: 0 });
+  game.addShip("b", "B", { x: 533, y: 500, angle: 0 }, "red");
   game.step(1 / 30);
   const a = hpOf(game, "a")!;
   const b = hpOf(game, "b")!;
@@ -89,7 +89,7 @@ test("fast head-on ships bounce instead of passing through each other", () => {
 test("a destroyed ship is hidden from others and respawns with full hp after a delay", () => {
   const game = new Game();
   game.addShip("a", "A", { x: 500, y: 500, angle: 0, vx: 300 });
-  game.addShip("b", "B", { x: 533, y: 500, angle: 0 });
+  game.addShip("b", "B", { x: 533, y: 500, angle: 0 }, "red");
   (game as any).ships.get("b").hp = 1;
   game.step(1 / 30);
   assert.equal(hpOf(game, "b"), 0);
@@ -98,4 +98,15 @@ test("a destroyed ship is hidden from others and respawns with full hp after a d
   for (let i = 0; i < 30 * 3 + 2; i++) game.step(1 / 30);
   assert.equal(hpOf(game, "b"), 100);
   assert.equal(game.respawnIn("b"), undefined);
+  assert.equal(shipOf(game, "b").team, "red");
+});
+
+test("teammates bounce without damaging each other and their colors are visible", () => {
+  const game = new Game();
+  game.addShip("a", "A", { x: 500, y: 500, angle: 0, vx: 200 }, "blue");
+  game.addShip("b", "B", { x: 533, y: 500, angle: 0 }, "blue");
+  game.step(1 / 30);
+  const ships = game.snapshotFor("a");
+  assert.deepEqual(ships.map((ship) => [ship.team, ship.hp]), [["blue", 100], ["blue", 100]]);
+  assert.ok((game as any).ships.get("b").vx > 0, "teammates still collide");
 });
