@@ -45,14 +45,21 @@ The game view is always a square. The page picks whichever arrangement gives the
 - **Strip** (kept where it gives the same view as the footer, e.g. a tablet in portrait): the view fills the top; below
   it a control cluster sits in each corner with the pilot and ship info between them.
 - **Footer** (phones, and near-square windows where it wins): the view on top and one compact row below it, with the
-  pilot info (name, hull, armor, boost) beside a single control cluster. It needs only about 150 px, so the view stays
+  pilot info (name, hull, armor and the base section) beside a single control cluster. It needs only about 150 px, so the view stays
   as wide as the window. The ship info (skill points, asteroid points, weapon and the upgrade / pointer lock / return
   buttons) is hidden and opens on top of everything from the **Info** button; **Esc**, the Close button or a tap
   outside it closes the panel again.
 
 A control cluster has **Boost** and the three weapon slots on the top row, then rotate turrets /
 thrust / rotate turrets, then turn / fire / turn. The base upgrade, pointer lock and return-to-lobby buttons are with the
-ship info. The coordinates, frame rate and timing diagnostics are only shown with `?debug`, in the lower-left corner of
+ship info, along with the boost charge.
+
+The pilot panel also has a **Base** section: an arrow pointing to your team's base the short way round the wrapping
+world (three lengths for near, medium and far; "HOME" inside the base), and the base's shield and armor. A base losing
+shield gets a mild amber warning; one losing armor gets a red flashing warning that flashes faster as armor drops and
+stays on below 25% armor ([`client/src/base-status.ts`](./client/src/base-status.ts)).
+
+The coordinates, frame rate and timing diagnostics are only shown with `?debug`, in the lower-left corner of
 the view.
 
 Players who choose the same color are teammates: their ships still collide, but do not damage one another.
