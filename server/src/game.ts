@@ -63,6 +63,7 @@ import {
   type ShotState,
   type TeamColor,
   type Vec2,
+  type WormholeState,
   type WeaponType,
   type WeaponFire,
 } from "@star-defender/shared";
@@ -83,10 +84,12 @@ const UPGRADE_DROP_CHANCE = 0.2;
 const UPGRADE_IAO_CHANCE = 0.05;
 const ALL_ATTRIBUTES_DROP_CHANCE = 0.2;
 const HIGHEST_ATTRIBUTE_DROP_CHANCE = 0.2;
+const WORMHOLE_DROP_CHANCE = 0.2;
 const ALL_ATTRIBUTES_RANK_BONUS = 10;
 const HIGHEST_ATTRIBUTE_RANK_BONUS = 5;
 const ALL_ATTRIBUTES_DURATION_MS = 10_000;
 const UPGRADE_DROP_RADIUS = 18;
+const WORMHOLE_RADIUS = 48;
 const IAO_RADIUS = 42;
 const UPGRADE_DROP_ROTATION_SPEED = 0.5;
 const ASTEROID_SPAWN_POINTS: Vec2[] = [];
@@ -232,6 +235,8 @@ export class Game {
   }));
   private asteroids: Asteroid[];
   private upgradeDrops: UpgradeDropState[] = [];
+  private wormholes: WormholeState[] = [];
+  private wormholeLocks = new Map<string, string>();
   /** Simulated time in ms; explosions are aged against it. */
   private clockMs = 0;
   private nextExplosionId = 1;
@@ -239,6 +244,7 @@ export class Game {
   private explosions: (Omit<ExplosionState, "age"> & { startedMs: number })[] = [];
   private shots: Shot[] = [];
   private missiles: Missile[] = [];
+  private teleportedThisStep = new Set<string>();
   /** Laser beams fired during the last step. */
   private beams: BeamState[] = [];
   private weaponFires: WeaponFire[] = [];
@@ -246,6 +252,7 @@ export class Game {
   private nextAsteroidId = 1;
   private nextIaoId = 1;
   private nextUpgradeDropId = 1;
+  private nextWormholeId = 1;
   private nextShotId = 1;
   private nextMissileId = 1;
 
@@ -642,6 +649,7 @@ export class Game {
     this.tick++;
     this.clockMs += dt * 1000;
     this.weaponFires = [];
+    this.teleportedThisStep.clear();
     this.expireAttributeBoosts();
     this.explosions = this.explosions.filter((e) => this.clockMs - e.startedMs < EXPLOSION_DURATION_MS[e.kind]);
     const lasers = [...this.ships.values()].filter(
@@ -662,6 +670,7 @@ export class Game {
       this.moveShots(h);
       this.moveMissiles(h);
     }
+    this.pruneWormholeLocks();
     this.fireLasers(lasers, dt);
     this.serviceInBase(dt);
     this.respawnAsteroids();
@@ -722,6 +731,14 @@ export class Game {
           const iao = this.createAsteroid({ radius: IAO_RADIUS }, asteroid.pos, true);
           this.asteroids.push(iao);
           this.aimIaoAtClosestPlayer(iao);
+        } else if (
+          dropTypeRoll <
+          UPGRADE_IAO_CHANCE +
+            ALL_ATTRIBUTES_DROP_CHANCE +
+            HIGHEST_ATTRIBUTE_DROP_CHANCE +
+            WORMHOLE_DROP_CHANCE
+        ) {
+          this.createWormhole(asteroid.pos);
         } else {
           this.upgradeDrops.push({
             id: `upgrade-${this.nextUpgradeDropId++}`,
@@ -838,6 +855,7 @@ export class Game {
       }
       shot.pos.x = wrap(shot.pos.x + dx, WORLD_WIDTH);
       shot.pos.y = wrap(shot.pos.y + dy, WORLD_HEIGHT);
+      this.teleportAtWormhole(`shot:${shot.id}`, shot.pos, SHOT_RADIUS);
       shot.remaining -= travel;
       return shot.remaining > TIME_EPSILON;
     });
@@ -897,6 +915,7 @@ export class Game {
       if (hitTime !== Infinity || missile.remaining <= TIME_EPSILON) {
         detonations.push({ missile, pos: { ...missile.pos } });
       } else {
+        this.teleportAtWormhole(`missile:${missile.id}`, missile.pos, MISSILE_RADIUS);
         flying.push(missile);
       }
     }
@@ -1048,7 +1067,11 @@ export class Game {
       if (asteroid.indomitable && hitShield) this.aimIaoAtClosestPlayer(asteroid);
       if (asteroid.indomitable) this.faceIaoTowardClosestPlayer(asteroid);
     }
+    for (const asteroid of this.asteroids) {
+      this.teleportAtWormhole(`asteroid:${asteroid.id}`, asteroid.pos, asteroid.radius);
+    }
     for (const drop of this.upgradeDrops) drop.angle += UPGRADE_DROP_ROTATION_SPEED * dt;
+    for (const wormhole of this.wormholes) wormhole.angle += UPGRADE_DROP_ROTATION_SPEED * dt;
   }
 
   private closestPlayerDirection(iao: Asteroid): { dx: number; dy: number; distance: number } | undefined {
@@ -1083,6 +1106,15 @@ export class Game {
     iao.angle = Math.atan2(direction.dy, direction.dx);
     iao.vx = (direction.dx / direction.distance) * IAO_SPEED;
     iao.vy = (direction.dy / direction.distance) * IAO_SPEED;
+  }
+
+  private createWormhole(pos: Vec2): void {
+    this.wormholes.push({
+      id: `wormhole-${this.nextWormholeId++}`,
+      pos: { ...pos },
+      radius: WORMHOLE_RADIUS,
+      angle: 0,
+    });
   }
 
   private hasAllAttributesBoost(ship: Ship): boolean {
@@ -1170,6 +1202,37 @@ export class Game {
         this.collectUpgradeDrop(i, ship);
         return;
       }
+    }
+  }
+
+  private teleportAtWormhole(entityKey: string, pos: Vec2, radius: number): boolean {
+    const lockedId = this.wormholeLocks.get(entityKey);
+    const lockedWormhole = this.wormholes.find((wormhole) => wormhole.id === lockedId);
+    if (lockedWormhole && distanceFrom(pos, lockedWormhole.pos) < radius + lockedWormhole.radius) return false;
+    if (lockedId) this.wormholeLocks.delete(entityKey);
+
+    if (this.wormholes.length < 2) return false;
+    const source = this.wormholes.find((wormhole) => distanceFrom(pos, wormhole.pos) < radius + wormhole.radius);
+    if (!source) return false;
+    const destinations = this.wormholes.filter((wormhole) => wormhole !== source);
+    const destination = destinations[Math.floor(Math.random() * destinations.length)];
+    pos.x = destination.pos.x;
+    pos.y = destination.pos.y;
+    this.wormholeLocks.set(entityKey, destination.id);
+    this.teleportedThisStep.add(entityKey);
+    return true;
+  }
+
+  private pruneWormholeLocks(): void {
+    const activeEntities = new Set<string>();
+    for (const ship of this.ships.values()) {
+      if (ship.hp > 0) activeEntities.add(`ship:${ship.id}`);
+    }
+    for (const asteroid of this.asteroids) activeEntities.add(`asteroid:${asteroid.id}`);
+    for (const shot of this.shots) activeEntities.add(`shot:${shot.id}`);
+    for (const missile of this.missiles) activeEntities.add(`missile:${missile.id}`);
+    for (const entityKey of this.wormholeLocks.keys()) {
+      if (!activeEntities.has(entityKey)) this.wormholeLocks.delete(entityKey);
     }
   }
 
@@ -1325,6 +1388,12 @@ export class Game {
       moveAgainstBases(s, s, SHIP_RADIUS, s.vx * dt, s.vy * dt, s.team, this.barriers());
       this.resolveAsteroidCollisions(s, boostTime > 0);
       this.resolveUpgradePickups(s);
+      if (s.hp > 0) {
+        const pos = { x: s.x, y: s.y };
+        this.teleportAtWormhole(`ship:${s.id}`, pos, SHIP_RADIUS);
+        s.x = pos.x;
+        s.y = pos.y;
+      }
     }
   }
 
@@ -1525,6 +1594,7 @@ export class Game {
           armorThreshold: s.armor > 0 ? s.armorThreshold : 0,
           throttle: s.throttle,
           boosting: s.boosting,
+          ...(this.teleportedThisStep.has(`ship:${s.id}`) && { teleported: true }),
         });
       }
     }
@@ -1549,6 +1619,7 @@ export class Game {
         radius,
         angle,
         indomitable,
+        ...(this.teleportedThisStep.has(`asteroid:${id}`) && { teleported: true }),
       }));
   }
 
@@ -1564,6 +1635,20 @@ export class Game {
           Math.abs(wrapDelta(drop.pos.y - viewer.y, WORLD_HEIGHT)) <= half + drop.radius,
       )
       .map((drop) => ({ ...drop, pos: { ...drop.pos } }));
+  }
+
+  /** Wormholes within the viewer's (wrapped) viewport plus a margin. */
+  wormholesFor(viewerId: string): WormholeState[] {
+    const viewer = this.ships.get(viewerId);
+    if (!viewer) return [];
+    const half = VIEW_SIZE / 2 + INTEREST_MARGIN;
+    return this.wormholes
+      .filter(
+        (wormhole) =>
+          Math.abs(wrapDelta(wormhole.pos.x - viewer.x, WORLD_WIDTH)) <= half + wormhole.radius &&
+          Math.abs(wrapDelta(wormhole.pos.y - viewer.y, WORLD_HEIGHT)) <= half + wormhole.radius,
+      )
+      .map((wormhole) => ({ ...wormhole, pos: { ...wormhole.pos } }));
   }
 
   /** Explosions in progress whose blast is within the viewer's (wrapped) viewport plus a margin. */
@@ -1603,7 +1688,12 @@ export class Game {
         Math.abs(wrapDelta(pos.x - viewer.x, WORLD_WIDTH)) <= half &&
         Math.abs(wrapDelta(pos.y - viewer.y, WORLD_HEIGHT)) <= half,
       )
-      .map(({ id, pos, angle }) => ({ id, pos: { ...pos }, angle }));
+      .map(({ id, pos, angle }) => ({
+        id,
+        pos: { ...pos },
+        angle,
+        ...(this.teleportedThisStep.has(`missile:${id}`) && { teleported: true }),
+      }));
   }
 
   /** Beams starting close enough to the viewer to cross their viewport. */
@@ -1636,7 +1726,11 @@ export class Game {
         Math.abs(wrapDelta(pos.x - viewer.x, WORLD_WIDTH)) <= half &&
         Math.abs(wrapDelta(pos.y - viewer.y, WORLD_HEIGHT)) <= half,
       )
-      .map(({ id, pos }) => ({ id, pos: { ...pos } }));
+      .map(({ id, pos }) => ({
+        id,
+        pos: { ...pos },
+        ...(this.teleportedThisStep.has(`shot:${id}`) && { teleported: true }),
+      }));
   }
 }
 

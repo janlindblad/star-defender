@@ -55,6 +55,8 @@ export interface ShipState {
   throttle: number;
   /** The booster is currently firing. */
   boosting?: boolean;
+  /** This object teleported during the current simulation step; clients should not interpolate across it. */
+  teleported?: boolean;
 }
 
 export interface AsteroidState {
@@ -63,6 +65,7 @@ export interface AsteroidState {
   radius: number;
   angle: number;
   indomitable: boolean;
+  teleported?: boolean;
 }
 
 export interface UpgradeDropState {
@@ -71,6 +74,13 @@ export interface UpgradeDropState {
   radius: number;
   angle: number;
   kind: "attribute" | "allAttributes" | "highestAttribute";
+}
+
+export interface WormholeState {
+  id: string;
+  pos: Vec2;
+  radius: number;
+  angle: number;
 }
 
 /** What an explosion effect depicts. */
@@ -109,6 +119,7 @@ export interface ExplosionState {
 export interface ShotState {
   id: string;
   pos: Vec2;
+  teleported?: boolean;
 }
 
 export interface MissileState {
@@ -116,6 +127,7 @@ export interface MissileState {
   pos: Vec2;
   /** Heading in radians. */
   angle: number;
+  teleported?: boolean;
 }
 
 /** An audible weapon launch during this tick, independent of projectile lifetime. */
@@ -183,6 +195,7 @@ export type ServerMessage =
       coreAction?: "tow" | "deposit";
       asteroids: AsteroidState[];
       upgradeDrops: UpgradeDropState[];
+      wormholes: WormholeState[];
       /** Effects in progress near the receiving player: ship explosions, rock debris, ... */
       explosions: ExplosionState[];
       shots: ShotState[];

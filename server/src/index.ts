@@ -190,6 +190,7 @@ setInterval(() => {
       coreAction: game.coreActionFor(id),
       asteroids: game.asteroidsFor(id),
       upgradeDrops: game.upgradeDropsFor(id),
+      wormholes: game.wormholesFor(id),
       explosions: game.explosionsFor(id),
       shots: game.shotsFor(id),
       missiles: game.missilesFor(id),

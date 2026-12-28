@@ -718,6 +718,7 @@ function connect(): void {
         msg.beams ?? [],
         msg.bases ?? [],
         msg.cores ?? [],
+        msg.wormholes ?? [],
       );
       updateUpgradeMenu(msg.player, me?.boosting === true);
     } else if (msg.type === "upgrade-result") {

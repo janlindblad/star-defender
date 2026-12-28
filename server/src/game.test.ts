@@ -1334,7 +1334,7 @@ test("destroying an ordinary asteroid can drop an upgrade", () => {
     remaining: 1,
   };
   const originalRandom = Math.random;
-  const randomValues = [0.1, 0.5];
+  const randomValues = [0.1, 0.8];
   Math.random = () => randomValues.shift() ?? 0.5;
   try {
     game["hitAsteroid"](0, shot.vx, shot.vy, { x: 980, y: 500 }, shot.ownerId);
@@ -1375,6 +1375,115 @@ test("collecting an upgrade adjusts two different attributes without spending sk
   assert.equal(progression.cannonMode, "single");
   assert.equal(progression.skillPoints, 6);
   assert.equal(game["upgradeDrops"].length, 0);
+});
+
+test("destroying an ordinary asteroid can create a wormhole directly", () => {
+  const game = new Game();
+  const rock = game["asteroids"].find((asteroid) => !asteroid.indomitable)!;
+  game["asteroids"].splice(0, game["asteroids"].length, rock);
+  Object.assign(rock, { pos: { x: 1000, y: 500 }, radius: 24, origin: { radius: 24 } });
+  game.addShip("a", "A", { x: 900, y: 500 }, "red");
+  const originalRandom = Math.random;
+  const randomValues = [0.1, 0.55];
+  Math.random = () => randomValues.shift() ?? 0.5;
+  try {
+    game["hitAsteroid"](0, 1, 0, { x: 980, y: 500 }, "a");
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(game["upgradeDrops"].length, 0);
+  assert.equal(game["wormholes"].length, 1);
+  assert.deepEqual(game["wormholes"][0].pos, { x: 1000, y: 500 });
+  assert.equal(game.wormholesFor("a").length, 1);
+});
+
+test("wormhole endpoints only teleport objects when another endpoint exists", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 1000, y: 1000 }, "red");
+  game["wormholes"].push({
+    id: "wormhole-1",
+    pos: { x: 1000, y: 1000 },
+    radius: 48,
+    angle: 0,
+  });
+
+  game.step(1 / 120);
+  assert.deepEqual({ x: game["ships"].get("a")!.x, y: game["ships"].get("a")!.y }, { x: 1000, y: 1000 });
+
+  game["wormholes"].push({
+    id: "wormhole-2",
+    pos: { x: 2500, y: 2500 },
+    radius: 48,
+    angle: 0,
+  });
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    game.step(1 / 120);
+    const ship = game["ships"].get("a")!;
+    assert.deepEqual({ x: ship.x, y: ship.y }, { x: 2500, y: 2500 });
+    assert.equal(game.snapshotFor("a").find((state) => state.id === "a")?.teleported, true);
+    game.step(1 / 120);
+    assert.deepEqual({ x: ship.x, y: ship.y }, { x: 2500, y: 2500 }, "exit lock prevents immediate return");
+    assert.equal(game.snapshotFor("a").find((state) => state.id === "a")?.teleported, undefined);
+
+    ship.vx = 375;
+    for (let i = 0; i < 30; i++) game.step(1 / 30);
+    assert.ok(ship.x > 2500 + 48 + SHIP_RADIUS);
+    assert.equal(game["wormholeLocks"].has("ship:a"), false, "lock clears once the ship leaves the exit");
+  } finally {
+    Math.random = originalRandom;
+  }
+});
+
+test("wormholes teleport asteroids, shots, and missiles while preserving their motion", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game["wormholes"].push(
+    { id: "wormhole-a", pos: { x: 1000, y: 1000 }, radius: 48, angle: 0 },
+    { id: "wormhole-b", pos: { x: 3000, y: 3000 }, radius: 48, angle: 0 },
+  );
+  const asteroid = game["createAsteroid"]({ radius: 20 }, { x: 1000, y: 1000 });
+  asteroid.vx = 12;
+  asteroid.vy = 3;
+  game["asteroids"].push(asteroid);
+  game["shots"].push({
+    id: "wormhole-shot",
+    ownerId: "a",
+    team: "red",
+    pos: { x: 1000, y: 1000 },
+    vx: 30,
+    vy: 5,
+    damage: 5,
+    remaining: 1,
+  });
+  game["missiles"].push({
+    id: "wormhole-missile",
+    ownerId: "a",
+    pos: { x: 1000, y: 1000 },
+    angle: 0,
+    speed: 30,
+    damage: 15,
+    remaining: 1,
+  });
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    game["moveAsteroids"](1 / 120);
+    game["moveShots"](1 / 120);
+    game["moveMissiles"](1 / 120);
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.deepEqual(asteroid.pos, { x: 3000, y: 3000 });
+  assert.deepEqual({ vx: asteroid.vx, vy: asteroid.vy }, { vx: 12, vy: 3 });
+  assert.deepEqual(game["shots"][0].pos, { x: 3000, y: 3000 });
+  assert.deepEqual({ vx: game["shots"][0].vx, vy: game["shots"][0].vy }, { vx: 30, vy: 5 });
+  assert.deepEqual(game["missiles"][0].pos, { x: 3000, y: 3000 });
+  assert.equal(game["missiles"][0].speed, 30);
 });
 
 test("a rare asteroid drop creates another indomitable asteroid immediately", () => {
