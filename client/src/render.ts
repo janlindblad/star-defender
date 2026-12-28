@@ -8,7 +8,6 @@ import {
   TEAM_BASES,
   TEAM_COLORS,
   VIEW_SIZE,
-  MAX_SPEED,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   explosionCenter,
@@ -27,6 +26,9 @@ import { SnapshotTimeline } from "./timeline";
 
 const MAX_SNAPSHOTS = 40;
 const GRID_STEP = 256;
+/** Engine flame length in world units at the lowest audible throttle and at full throttle. */
+const MIN_FLAME_LENGTH = 20;
+const MAX_FLAME_LENGTH = 140;
 /** The plasma trail is drawn relative to the engine nozzles, which sit at the rear of the hull (half its length). */
 const ENGINE_OFFSET = (SHIP_RADIUS * HULL_LENGTH_IN_RADII) / 2 - 8;
 const STAR_CELL = 128;
@@ -74,6 +76,7 @@ function interpolate(a: ShipState, b: ShipState, t: number): ShipState {
       x: a.velocity.x + (b.velocity.x - a.velocity.x) * t,
       y: a.velocity.y + (b.velocity.y - a.velocity.y) * t,
     },
+    throttle: a.throttle + (b.throttle - a.throttle) * t,
     maxHp: b.maxHp,
     angle: lerpAngle(a.angle, b.angle, t),
   };
@@ -102,8 +105,6 @@ export class Renderer {
   private timeline = new SnapshotTimeline();
   /** Show timing diagnostics in the HUD (`?debug` in the URL). */
   private debug = new URLSearchParams(location.search).has("debug");
-  private trailLength = 0;
-  private lastFrameTime: number | undefined;
   playerCount = 0;
   /** Rendered frames per second, averaged over about half a second. */
   private fps = 0;
@@ -151,8 +152,6 @@ export class Renderer {
     this.snapshots = [];
     this.explosions.clear();
     this.timeline.reset();
-    this.trailLength = 0;
-    this.lastFrameTime = undefined;
   }
 
   private sample(now: number): {
@@ -206,7 +205,7 @@ export class Renderer {
     }
   }
 
-  draw(myId: string, now = performance.now(), thrusting = false): void {
+  draw(myId: string, now = performance.now()): void {
     this.countFrame(now);
     const { ctx, canvas } = this;
     const dpr = window.devicePixelRatio || 1;
@@ -223,12 +222,6 @@ export class Renderer {
     const { ships, asteroids, shots, time } = this.sample(now);
     const me = ships.find((s) => s.id === myId);
     if (!me) return;
-    const dt = this.lastFrameTime === undefined ? 0 : Math.min((now - this.lastFrameTime) / 1000, 0.1);
-    this.lastFrameTime = now;
-    const speed = Math.hypot(me.velocity.x, me.velocity.y);
-    const targetTrailLength = thrusting ? 20 + (Math.min(speed / MAX_SPEED, 1) * 120) : 0;
-    const easing = 1 - Math.exp(-dt / (thrusting ? 0.28 : 0.22));
-    this.trailLength += (targetTrailLength - this.trailLength) * easing;
     // Fit the square logical viewport into the window, centered on the player's ship.
     const scale = (Math.min(cssW, cssH) / VIEW_SIZE) * dpr;
     ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
@@ -246,7 +239,7 @@ export class Renderer {
       if (iao) this.drawDebugLineToIao(iao, cam.x, cam.y);
     }
     for (const asteroid of asteroids) this.drawAsteroid(asteroid, cam.x, cam.y);
-    for (const s of ships) this.drawShip(s, cam.x, cam.y, s.id === myId ? this.trailLength : 0);
+    for (const s of ships) this.drawShip(s, cam.x, cam.y);
     ctx.fillStyle = "#fff";
     for (const { pos } of shots) {
       ctx.beginPath();
@@ -351,7 +344,7 @@ export class Renderer {
     }
   }
 
-  private drawShip(s: ShipState, camX: number, camY: number, trailLength: number): void {
+  private drawShip(s: ShipState, camX: number, camY: number): void {
     if (s.hp <= 0) return; // destroyed; only the owner still receives it, for the camera position
     const { ctx } = this;
     // Position relative to the camera along the shortest wrapped path.
@@ -360,10 +353,12 @@ export class Renderer {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(s.angle);
-    if (trailLength > 1) {
+    // Flame length follows the engine's throttle (sent by the server), so it grows the longer thrust is held.
+    const throttle = s.throttle ?? 0;
+    if (throttle > 0.02) {
       ctx.save();
       ctx.translate(-ENGINE_OFFSET, 0);
-      this.drawPlasmaTrail(trailLength);
+      this.drawPlasmaTrail(MIN_FLAME_LENGTH + (MAX_FLAME_LENGTH - MIN_FLAME_LENGTH) * throttle);
       ctx.restore();
     }
     const sprite = shipSprite(s.team);

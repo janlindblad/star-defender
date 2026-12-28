@@ -3,10 +3,14 @@ import assert from "node:assert/strict";
 import {
   EXPLOSION_DURATION_MS,
   SHIP_RADIUS,
+  THROTTLE_DECAY_S,
+  THROTTLE_RAMP_S,
+  THROTTLE_START,
   TEAM_BASES,
   TEAM_BASE_RADIUS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  nextThrottle,
   wrap,
   wrapDelta,
 } from "@star-defender/shared";
@@ -86,13 +90,15 @@ test("shots stop at the first ship, damaging opponents but not teammates", () =>
   }
 });
 
-test("a ship can thrust sideways to dodge an incoming shot", () => {
+test("a ship that starts thrusting sideways in time dodges an incoming shot", () => {
   const game = new Game();
   clearAsteroids(game);
   game.addShip("a", "A", { x: 100, y: 100, angle: 0 }, "red");
   game.addShip("target", "Target", { x: 500, y: 100, angle: Math.PI / 2 }, "blue");
-  game.setInput("a", firing);
   game.setInput("target", { thrust: true, turn: 0, fire: false });
+  // The engine builds up gradually, so the dodge has to begin a little before the shot is fired.
+  game.step(0.4);
+  game.setInput("a", firing);
 
   game.step(0.65);
   assert.equal(shipOf(game, "target").hp, 75);
@@ -300,7 +306,8 @@ test("engine, handling, and top-speed ranks affect ship movement", () => {
   game.setInput("pilot", { thrust: true, turn: 1, fire: false });
   game.step(1 / 120);
   const dt = 1 / 120;
-  assert.ok(Math.abs(ship.vx - 300 * dt * Math.cos(2.625 * dt) * (1 - 0.4 * dt)) < 1e-9);
+  const throttle = nextThrottle(0, true, dt);
+  assert.ok(Math.abs(ship.vx - 300 * throttle * dt * Math.cos(2.625 * dt) * (1 - 0.4 * dt)) < 1e-9);
   assert.ok(Math.abs(ship.angle - 2.625 * dt) < 1e-9);
 
   game.setInput("pilot", { thrust: false, turn: 0, fire: false });
@@ -316,9 +323,10 @@ test("engine, handling, and top-speed ranks affect ship movement", () => {
   ship.vx = 0;
   ship.vy = 0;
   ship.angle = 0;
+  ship.throttle = 0;
   game.setInput("pilot", { thrust: true, turn: 1, fire: false });
   game.step(1 / 120);
-  assert.ok(Math.abs(ship.vx - 320 * dt * Math.cos(2.8 * dt) * (1 - 0.4 * dt)) < 1e-9);
+  assert.ok(Math.abs(ship.vx - 320 * throttle * dt * Math.cos(2.8 * dt) * (1 - 0.4 * dt)) < 1e-9);
   assert.ok(Math.abs(ship.angle - 2.8 * dt) < 1e-9);
 
   game.setInput("pilot", { thrust: false, turn: 0, fire: false });
@@ -787,4 +795,45 @@ test("only a hard ship-asteroid hit throws up a dust puff, and not more than onc
   Object.assign(game["ships"].get("a")!, { x: touching, y: 500, vx: 300, vy: 0 });
   game.step(1 / 30);
   assert.equal(game.explosionsFor("a").length, 1, "a second hit within the cooldown adds nothing");
+});
+
+test("holding thrust builds up the throttle and the acceleration, and releasing fades the flame", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 2048, y: 2048, angle: 0 }, "red");
+  game.addShip("watcher", "Watcher", { x: 2200, y: 2048, angle: 0 }, "blue");
+  const ship = game["ships"].get("a")!;
+  const throttleSeenBy = (viewer: string) => game.snapshotFor(viewer).find((s) => s.id === "a")!.throttle;
+  assert.equal(throttleSeenBy("watcher"), 0);
+
+  game.setInput("a", { thrust: true, turn: 0, fire: false });
+  const accelerationOver = (seconds: number) => {
+    const before = ship.vx;
+    for (let i = 0; i < Math.round(seconds * 120); i++) game.step(1 / 120);
+    return (ship.vx - before) / seconds;
+  };
+  const early = accelerationOver(0.25);
+  const early_throttle = throttleSeenBy("watcher");
+  assert.ok(early_throttle > THROTTLE_START && early_throttle < 1, "other players see the flame building up too");
+  accelerationOver(THROTTLE_RAMP_S);
+  assert.equal(throttleSeenBy("watcher"), 1, "full throttle after holding long enough");
+  const late = accelerationOver(0.25);
+  assert.ok(late > early * 1.5, `held thrust accelerates harder (${early.toFixed(0)} then ${late.toFixed(0)})`);
+
+  game.setInput("a", { thrust: false, turn: 0, fire: false });
+  const coasting = ship.vx;
+  for (let i = 0; i < Math.round(THROTTLE_DECAY_S * 120) + 2; i++) game.step(1 / 120);
+  assert.equal(throttleSeenBy("a"), 0, "the flame has faded out");
+  assert.ok(ship.vx < coasting && ship.vx > 0, "no thrust once released, only drag");
+});
+
+test("a destroyed ship's engine is switched off", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 2048, y: 2048, angle: 0 }, "red");
+  game.setInput("a", { thrust: true, turn: 0, fire: false });
+  for (let i = 0; i < 30; i++) game.step(1 / 30);
+  assert.ok(shipOf(game, "a").throttle > 0.5);
+  game["damage"](game["ships"].get("a")!, 1000);
+  assert.equal(shipOf(game, "a").throttle, 0);
 });

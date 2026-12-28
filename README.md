@@ -63,6 +63,10 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   `SHIP_RADIUS` (32). `ship.svg` is generated from the ship on the design sheet
   [`assets/ship-concepts.svg`](./assets/ship-concepts.svg): after editing the sheet, run `npm run sync-ship`
   (a test fails if the two are out of sync).
+- The engine builds up while thrust is held: 30% of full thrust at first, reaching 100% after 1.5 s, and fading out
+  0.3 s after release ([`shared/src/throttle.ts`](./shared/src/throttle.ts)). The server scales acceleration by this
+  throttle and sends it with each ship; the client draws every ship's engine flame from it, so the flame grows as the
+  engine spools up.
 - A destroyed ship explodes for 3 s (flash, fireball, shockwave, sparks, fragments, smoke). Shots that split or remove an
   asteroid throw out a smaller, quieter burst of rock chips and dust (1 s / 1.5 s), a shot glancing off the
   indomitable asteroid gives a brief spark, and a hard ship-asteroid hit raises a small dust puff. The server reports

@@ -12,6 +12,7 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
   explosionCenter,
+  nextThrottle,
   wrap,
   wrapDelta,
   startingUpgradeRanks,
@@ -91,6 +92,8 @@ interface Ship {
   hp: number;
   maxHp: number;
   skillPoints: number;
+  /** Engine output, 0 (off) to 1 (full thrust); builds while thrust is held. Drives the engine flame. */
+  throttle: number;
   upgrades: UpgradeRanks;
   /** Seconds until respawn while destroyed (hp is 0), otherwise 0. */
   respawnTimer: number;
@@ -179,6 +182,7 @@ export class Game {
       hp: maxHp,
       maxHp,
       skillPoints: STARTING_SKILL_POINTS,
+      throttle: 0,
       upgrades,
       respawnTimer: 0,
       shotCooldown: 0,
@@ -466,8 +470,9 @@ export class Game {
       }
       s.shotCooldown = Math.max(0, s.shotCooldown - dt);
       if (s.hp <= 0) continue;
+      s.throttle = nextThrottle(s.throttle, s.input.thrust, dt);
       if (s.input.thrust) {
-        const thrust = upgradeValue("engine", s.upgrades.engine);
+        const thrust = upgradeValue("engine", s.upgrades.engine) * s.throttle;
         s.vx += Math.cos(s.angle) * thrust * dt;
         s.vy += Math.sin(s.angle) * thrust * dt;
       }
@@ -594,6 +599,7 @@ export class Game {
       this.addExplosion("ship", { x: ship.x, y: ship.y }, ship.vx, ship.vy, SHIP_RADIUS, ship.team);
       ship.hp = 0;
       ship.respawnTimer = RESPAWN_DELAY;
+      ship.throttle = 0;
       ship.vx = 0;
       ship.vy = 0;
     }
@@ -642,6 +648,7 @@ export class Game {
           angle: s.angle,
           hp: Math.ceil(s.hp),
           maxHp: s.maxHp,
+          throttle: s.throttle,
         });
       }
     }
