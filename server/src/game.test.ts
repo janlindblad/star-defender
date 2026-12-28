@@ -1256,7 +1256,9 @@ test("collecting an upgrade adjusts two different attributes without spending sk
   game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
   game["upgradeDrops"].push({ id: "upgrade-test", pos: { x: 2048, y: 2000 }, radius: 18, angle: 0 });
   const originalRandom = Math.random;
-  Math.random = () => 0.9;
+  // First pick lowers shotDamage (6th of 9 attributes), second raises fireRate (5th of the other 8).
+  const picks = [0.6, 0.55];
+  Math.random = () => picks.shift() ?? 0;
   try {
     game.step(1 / 120);
   } finally {
@@ -1289,7 +1291,7 @@ test("a rare asteroid drop creates another indomitable asteroid immediately", ()
   const originalRandom = Math.random;
   Math.random = () => 0;
   try {
-    game["hitAsteroid"](0, shot, { x: 980, y: 500 });
+    game["hitAsteroid"](0, shot.vx, shot.vy, { x: 980, y: 500 }, shot.ownerId);
   } finally {
     Math.random = originalRandom;
   }
