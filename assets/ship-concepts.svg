@@ -101,6 +101,7 @@
     <path d="M170 88 242 66h213c35 0 62 4 80 10v58c-18 6-45 10-80 10H242l-72-22z" fill="url(#steel)" stroke="#D3E1EE" stroke-opacity=".65" stroke-width="2"/>
     <path d="m535 76 115-20 297 49-297 49-115-20z" fill="url(#ramA)" stroke="#EFF6FC" stroke-opacity=".8" stroke-width="2"/>
     <path d="M258 72 242 66h213q39 0 80 10l77-37 69 21-31-4 297 49-297 49 31-4-69 21-77-37q-41 10-80 10H242l16-6z" fill="none" stroke="var(--team-color, #35D1FF)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#ship-body-clip)"/>
+    <path d="M650 56 947 105 650 154" fill="none" stroke="var(--team-color, #35D1FF)" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#ship-body-clip)"/>
     <path d="m548 76 102-18 246 47" stroke="#F4F8FC" stroke-opacity=".45" stroke-width="2"/>
     <path d="m548 134 102 18 246-47" stroke="#243449" stroke-opacity=".55" stroke-width="3"/>
     <path d="M164 84h27l16 21-16 21h-27z" fill="#43576D" stroke="#A3B4C4" stroke-opacity=".75" stroke-width="2"/>
