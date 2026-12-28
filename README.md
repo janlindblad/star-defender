@@ -51,7 +51,7 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   The wrap seam is drawn as a red grid line in the client.
 - The server ([`server/src/game.ts`](./server/src/game.ts)) is authoritative: it simulates ships at 30 Hz from the
   players' inputs and sends each player nearby ships, shots, and ordinary asteroids (plus a margin), measured across the seam.
-- The arena contains roughly one randomly placed asteroid per 300×300 world-unit area (about 182 total). They rotate,
+- The arena contains roughly one randomly placed asteroid per 600×600 world-unit area (about 46 total). They rotate,
   drift slowly or remain stationary, and physically push ships back on collision.
 - One asteroid is the fast, indomitable IAO. It keeps its speed through collisions and collides with ships and
   asteroids at a 0.2 restitution coefficient.

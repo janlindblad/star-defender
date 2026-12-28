@@ -18,10 +18,10 @@ import {
   type ExplosionState,
   type ShipState,
   type ShotState,
-  type Vec2,
 } from "@star-defender/shared";
 
 import { drawExplosion } from "./explosion";
+import { interpolateAsteroid, interpolatePosition, interpolateShip } from "./interpolation";
 import { SHIP_SPRITE_HEIGHT, SHIP_SPRITE_WIDTH, shipSprite, turretSprite } from "./ship-sprite";
 import { SHIP_TURRETS, SHIP_VIEWBOX, type ShipTurretId } from "./ship-svg";
 import { SnapshotTimeline } from "./timeline";
@@ -48,45 +48,6 @@ function hpColor(hp: number, maxHp: number): string {
   if (fraction >= 0.25) return "#4f8";
   if (fraction > 0.1) return "#fd3";
   return "#f44";
-}
-
-function lerpAngle(a: number, b: number, t: number): number {
-  const d = Math.atan2(Math.sin(b - a), Math.cos(b - a));
-  return a + d * t;
-}
-
-function interpolatePosition(a: Vec2, b: Vec2, t: number): Vec2 {
-  return {
-    x: wrap(a.x + wrapDelta(b.x - a.x, WORLD_WIDTH) * t, WORLD_WIDTH),
-    y: wrap(a.y + wrapDelta(b.y - a.y, WORLD_HEIGHT) * t, WORLD_HEIGHT),
-  };
-}
-
-function interpolate(a: ShipState, b: ShipState, t: number): ShipState {
-  return {
-    id: b.id,
-    name: b.name,
-    team: b.team,
-    hp: b.hp,
-    pos: interpolatePosition(a.pos, b.pos, t),
-    velocity: {
-      x: a.velocity.x + (b.velocity.x - a.velocity.x) * t,
-      y: a.velocity.y + (b.velocity.y - a.velocity.y) * t,
-    },
-    maxHp: b.maxHp,
-    angle: lerpAngle(a.angle, b.angle, t),
-    aimAngle: lerpAngle(a.aimAngle ?? a.angle, b.aimAngle ?? b.angle, t),
-  };
-}
-
-function interpolateAsteroid(a: AsteroidState, b: AsteroidState, t: number): AsteroidState {
-  return {
-    id: b.id,
-    radius: b.radius,
-    indomitable: b.indomitable,
-    pos: interpolatePosition(a.pos, b.pos, t),
-    angle: lerpAngle(a.angle, b.angle, t),
-  };
 }
 
 function asteroidSeed(id: string): number {
@@ -192,7 +153,7 @@ export class Renderer {
       ships: [...b.ships.values()].map((s) => {
         const prev = a.ships.get(s.id);
         // Don't interpolate across a death/respawn teleport.
-        return prev && prev.hp > 0 && s.hp > 0 ? interpolate(prev, s, alpha) : s;
+        return prev && prev.hp > 0 && s.hp > 0 ? interpolateShip(prev, s, alpha) : s;
       }),
       asteroids: [...b.asteroids.values()].map((asteroid) => {
         const prev = a.asteroids.get(asteroid.id);
@@ -448,6 +409,15 @@ export class Renderer {
     const { ctx } = this;
     const x = wrapDelta(asteroid.pos.x - camX, WORLD_WIDTH);
     const y = wrapDelta(asteroid.pos.y - camY, WORLD_HEIGHT);
+    if (asteroid.indomitable) {
+      this.drawIaoCrab(asteroid, x, y);
+      ctx.fillStyle = "#ffd166";
+      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("IAO", x, y - asteroid.radius - 8);
+      return;
+    }
+
     const seed = asteroidSeed(asteroid.id);
     const points = 11;
     ctx.save();
@@ -463,22 +433,91 @@ export class Renderer {
       else ctx.lineTo(px, py);
     }
     ctx.closePath();
-    ctx.fillStyle = asteroid.indomitable ? "#705327" : "#35404d";
-    ctx.strokeStyle = asteroid.indomitable ? "#ffd166" : "#9ba9b8";
+    ctx.fillStyle = "#35404d";
+    ctx.strokeStyle = "#9ba9b8";
     ctx.lineWidth = 2;
-    if (asteroid.indomitable) {
-      ctx.shadowColor = "#ffb52e";
-      ctx.shadowBlur = 18;
-    }
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-    if (asteroid.indomitable) {
-      ctx.fillStyle = "#ffd166";
-      ctx.font = "bold 12px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("IAO", x, y - asteroid.radius - 8);
+  }
+
+  private drawIaoCrab(iao: AsteroidState, x: number, y: number): void {
+    const { ctx } = this;
+    const r = iao.radius;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(iao.angle);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.shadowColor = "rgba(255, 91, 61, 0.65)";
+    ctx.shadowBlur = 12;
+
+    ctx.strokeStyle = "#d95a3d";
+    ctx.lineWidth = r * 0.11;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const startX = -r * (0.28 - i * 0.22);
+        const startY = side * r * 0.28;
+        const kneeX = startX - r * 0.2;
+        const kneeY = side * r * (0.55 + i * 0.08);
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(kneeX, kneeY);
+        ctx.lineTo(kneeX - r * 0.17, side * r * (0.92 + i * 0.06));
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(r * 0.22, side * r * 0.28);
+      ctx.quadraticCurveTo(r * 0.68, side * r * 0.38, r * 0.94, side * r * 0.7);
+      ctx.lineTo(r * 1.13, side * r * 0.58);
+      ctx.stroke();
+
+      ctx.fillStyle = "#e86b45";
+      ctx.beginPath();
+      ctx.moveTo(r * 0.9, side * r * 0.7);
+      ctx.quadraticCurveTo(r * 1.25, side * r * 0.5, r * 1.4, side * r * 0.72);
+      ctx.quadraticCurveTo(r * 1.45, side * r * 0.94, r * 1.19, side * r * 0.94);
+      ctx.quadraticCurveTo(r * 1.38, side * r * 1.1, r * 1.14, side * r * 1.08);
+      ctx.quadraticCurveTo(r * 0.92, side * r * 1.02, r * 0.9, side * r * 0.7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#ffb17a";
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
+
+    ctx.fillStyle = "#a9322d";
+    ctx.strokeStyle = "#ffb17a";
+    ctx.lineWidth = r * 0.07;
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.12, 0, r * 0.66, r * 0.48, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#ed6848";
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.13, -r * 0.12, r * 0.43, r * 0.23, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+
+    for (const side of [-1, 1]) {
+      ctx.strokeStyle = "#ffb17a";
+      ctx.lineWidth = r * 0.055;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.28, side * r * 0.18);
+      ctx.lineTo(r * 0.43, side * r * 0.38);
+      ctx.stroke();
+      ctx.fillStyle = "#ffe6b3";
+      ctx.beginPath();
+      ctx.arc(r * 0.45, side * r * 0.4, r * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#1c1820";
+      ctx.beginPath();
+      ctx.arc(r * 0.48, side * r * 0.4, r * 0.04, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
   }
 
   private drawPlasmaTrail(length: number): void {
