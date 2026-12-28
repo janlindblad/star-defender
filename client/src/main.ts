@@ -224,7 +224,7 @@ function connect(): void {
     } else if (msg.type === "state") {
       renderer.playerCount = msg.ships.length;
       renderer.respawnIn = msg.respawnIn;
-      renderer.pushSnapshot(msg.ships, msg.asteroids, msg.time);
+      renderer.pushSnapshot(msg.ships, msg.asteroids, msg.shots, msg.time);
     }
   });
   socket.addEventListener("close", () => {

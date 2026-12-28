@@ -6,6 +6,7 @@ import {
   TEAM_BASE_RADIUS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  wrap,
   wrapDelta,
 } from "@star-defender/shared";
 import { Game } from "./game";
@@ -22,6 +23,146 @@ function clearAsteroids(game: Game): void {
 }
 
 const redBase = TEAM_BASES.find((base) => base.team === "red")!;
+const firing = { thrust: false, turn: 0, fire: true } as const;
+
+test("held fire launches once per second, wraps into nearby snapshots, and expires after three seconds", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: WORLD_WIDTH - 60, y: 100, angle: 0 }, "red");
+  game.addShip("near", "Near", { x: 100, y: 160 }, "red");
+  game.addShip("far", "Far", { x: 1500, y: 160 }, "red");
+  game.setInput("a", firing);
+
+  const dt = 1 / 30;
+  game.step(dt);
+  const [first] = game.shotsFor("near");
+  assert.ok(first.pos.x > WORLD_WIDTH - 28);
+  game.step(dt);
+  const [acrossSeam] = game.shotsFor("near");
+  assert.equal(acrossSeam.id, first.id);
+  assert.ok(acrossSeam.pos.x < 25);
+  assert.deepEqual(game.shotsFor("far"), []);
+  assert.deepEqual(Object.keys(acrossSeam).sort(), ["id", "pos"]);
+
+  for (let i = 2; i < 30; i++) game.step(dt);
+  assert.deepEqual(game["shots"].map((shot) => shot.id), [first.id]);
+  game.step(dt);
+  assert.equal(game["shots"].length, 2);
+  game.setInput("a", { ...firing, fire: false });
+  for (let i = 31; i < 89; i++) game.step(dt);
+  assert.equal(game["shots"][0].id, first.id);
+  game.step(dt);
+  assert.equal(game["shots"].length, 1);
+  assert.notEqual(game["shots"][0].id, first.id);
+});
+
+test("shots stop at the first ship, damaging opponents but not teammates", () => {
+  for (const team of ["red", "blue"] as const) {
+    const game = new Game();
+    clearAsteroids(game);
+    game.addShip("a", "A", { x: 100, y: 100, angle: 0 }, "red");
+    game.addShip("target", "Target", { x: 250, y: 100 }, team);
+    game.addShip("behind", "Behind", { x: 350, y: 100 }, "blue");
+    game.setInput("a", firing);
+    game.step(0.5);
+    assert.equal(shipOf(game, "target").hp, team === "red" ? 100 : 80);
+    assert.equal(shipOf(game, "a").hp, 100);
+    assert.equal(shipOf(game, "behind").hp, 100);
+    assert.deepEqual(game.shotsFor("a"), []);
+  }
+});
+
+test("a ship can thrust sideways to dodge an incoming shot", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 100, y: 100, angle: 0 }, "red");
+  game.addShip("target", "Target", { x: 500, y: 100, angle: Math.PI / 2 }, "blue");
+  game.setInput("a", firing);
+  game.setInput("target", { thrust: true, turn: 0, fire: false });
+
+  game.step(0.65);
+  assert.equal(shipOf(game, "target").hp, 100);
+  const [shot] = game.shotsFor("target");
+  assert.ok(shot.pos.x > 500);
+});
+
+test("hostile base shields and the IAO absorb shots without breaking", () => {
+  const game = new Game();
+  const [iao] = game["asteroids"];
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: redBase.x + 340, y: redBase.y, angle: Math.PI }, "blue");
+  game.addShip("inside", "Inside", {}, "red");
+  game.setInput("a", firing);
+  game.step(0.5);
+  assert.equal(shipOf(game, "inside").hp, 100);
+  assert.deepEqual(game.shotsFor("a"), []);
+
+  game.removeShip("a");
+  game.addShip("a", "A", { x: 100, y: 100, angle: 0 }, "red");
+  game.setInput("a", firing);
+  Object.assign(iao, { pos: { x: 250, y: 100 }, vx: 0, vy: 0 });
+  game["asteroids"].push(iao);
+  game.step(0.5);
+  assert.deepEqual(game["asteroids"], [iao]);
+  assert.deepEqual(game.shotsFor("a"), []);
+});
+
+test("asteroid fragments retain speed at right angles and respawn their origin only after the last piece", () => {
+  const game = new Game();
+  const asteroids = game["asteroids"];
+  const [, original, other] = asteroids;
+  Object.assign(original, { pos: { x: 25, y: 100 }, radius: 70, origin: { radius: 70 }, vx: 20, vy: 0 });
+  Object.assign(other, { pos: { x: 800, y: 100 }, radius: 70, origin: { radius: 70 }, vx: 0, vy: 0 });
+  asteroids.splice(0, asteroids.length, original, other);
+
+  const family = () => asteroids.filter((a) => a !== other);
+  function shoot(asteroid: typeof original): void {
+    game.removeShip("a");
+    game.addShip("a", "A", { x: wrap(asteroid.pos.x - asteroid.radius - 42, WORLD_WIDTH), y: asteroid.pos.y, angle: 0 }, "red");
+    game.setInput("a", firing);
+    game.step(0.025);
+    assert.deepEqual(game.shotsFor("a"), []);
+  }
+
+  shoot(original);
+  assert.equal(family().length, 2);
+  const [left, right] = family();
+  for (const child of [left, right]) {
+    assert.ok(Math.abs(Math.hypot(child.vx, child.vy) - 20) < 1e-9);
+    assert.ok(child.vx > 0);
+    assert.equal(child.origin, original.origin);
+  }
+  assert.ok(left.vy < 0 && right.vy > 0);
+  assert.ok(Math.abs(left.vx * right.vx + left.vy * right.vy) < 1e-9);
+  assert.ok(Math.abs(left.radius ** 2 + right.radius ** 2 - original.radius ** 2) < 1e-9);
+
+  left.pos = { x: 230, y: 150 };
+  right.pos = { x: 430, y: 150 };
+  shoot(left);
+  shoot(right);
+  const pieces = family();
+  assert.equal(pieces.length, 4);
+  assert.ok(pieces.every((piece) => piece.radius >= 25));
+  for (const [i, piece] of pieces.entries()) {
+    piece.pos = { x: 160 + i * 170, y: 400 };
+    shoot(piece);
+    if (i < pieces.length - 1) assert.equal(family().length, pieces.length - i - 1);
+  }
+
+  assert.equal(family().length, 1);
+  const [respawn] = family();
+  assert.equal(respawn.radius, original.radius);
+  assert.equal(respawn.origin, original.origin);
+  assert.notEqual(respawn.id, original.id);
+  assert.ok(Math.hypot(respawn.vx, respawn.vy) <= 24);
+  assert.equal(respawn.pos.y % 256, 128);
+  assert.equal(respawn.pos.x % 256, respawn.pos.y % 512 === 128 ? 128 : 0);
+  for (const base of TEAM_BASES) {
+    const dx = wrapDelta(respawn.pos.x - base.x, WORLD_WIDTH);
+    const dy = wrapDelta(respawn.pos.y - base.y, WORLD_HEIGHT);
+    assert.ok(Math.hypot(dx, dy) >= TEAM_BASE_RADIUS + respawn.radius + 96);
+  }
+});
 
 test("team counts include players outside the viewport and drop empty teams", () => {
   const game = new Game();

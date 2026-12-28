@@ -22,7 +22,7 @@ npm run dev:client   # starts the client dev server on http://localhost:5173
 
 Open the client, enter a pilot name, pick a team from the color palette and launch.
 The palette shows how many players are online on each team, and your browser remembers your pilot name and team across reloads.
-Controls: **W / ↑** thrust, **A / ←** and **D / →** turn.
+Controls: **W / ↑** thrust, **A / ←** and **D / →** turn, **Space** fire (hold to shoot once per second).
 Open several browser tabs to see multiple players in the same world.
 
 Players who choose the same color are teammates: their ships still collide, but do not damage one another.
@@ -40,11 +40,15 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
 - The world is a 4096×4096 wrapping (toroidal) plane: leaving one edge re-enters on the opposite side.
   The wrap seam is drawn as a red grid line in the client.
 - The server ([`server/src/game.ts`](./server/src/game.ts)) is authoritative: it simulates ships at 30 Hz from the
-  players' inputs and sends each player only the ships within their viewport (plus a margin), measured across the seam.
+  players' inputs and sends each player nearby ships, shots, and ordinary asteroids (plus a margin), measured across the seam.
 - The arena contains roughly one randomly placed asteroid per 300×300 world-unit area (about 182 total). They rotate,
   drift slowly or remain stationary, and physically push ships back on collision.
 - One asteroid is the fast, indomitable IAO. It keeps its speed through collisions and collides with ships and
   asteroids at a 0.2 restitution coefficient.
+- Shots are solid dots that travel for up to three seconds. Enemy ships take damage, while teammates, hostile
+  base shields, and the IAO stop shots without taking damage. Ordinary asteroids split into two fragments
+  90° apart until they are too small to split again. Once the last piece is destroyed, the original
+  asteroid respawns at a clear point in a fixed pattern away from all team bases.
 - Add `?debug` to the client URL to show the timing diagnostics and a line from your ship to the IAO.
 - The client ([`client/src/render.ts`](./client/src/render.ts)) shows a fixed square 900×900 viewport centered on the
   player's own ship, renders nearby asteroids, and interpolates between server snapshots. Shared constants and wrap math
