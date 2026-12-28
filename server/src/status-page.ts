@@ -1,4 +1,7 @@
-import { DEFAULT_TEAM, TEAM_COLORS } from "@star-defender/shared";
+import { DEFAULT_GAME_SIZE, DEFAULT_TEAM, WORLDS } from "@star-defender/shared";
+
+const lobbyTeams = Object.fromEntries(Object.entries(WORLDS)
+  .map(([size, { bases }]) => [size, bases.map(({ team }) => team)]));
 
 export const STATUS_PAGE = `<!doctype html>
 <html lang="en">
@@ -32,7 +35,9 @@ export const STATUS_PAGE = `<!doctype html>
       </div>
       <div class="card">
         <h2 style="margin-top:0">Invite players</h2>
-        <div class="muted">Choose a team and send its link. Pick an address your players can reach from their network.</div>
+        <div class="muted">Choose a game size and team. Pick an address your players can reach from their network.</div>
+        <label for="size">Game size:</label>
+        <select id="size"></select>
         <label for="team">Team color:</label>
         <select id="team"></select>
         <div id="invites"></div>
@@ -40,16 +45,25 @@ export const STATUS_PAGE = `<!doctype html>
     </main>
     <script>
       const $ = (id) => document.getElementById(id);
-      const teams = ${JSON.stringify(TEAM_COLORS)};
+      const teams = ${JSON.stringify(lobbyTeams)};
+      const sizeSelect = $("size");
       const teamSelect = $("team");
-      for (const team of Object.keys(teams)) {
-        const option = document.createElement("option");
-        option.value = team;
-        option.textContent = team[0].toUpperCase() + team.slice(1);
-        teamSelect.append(option);
+      function option(value) {
+        return new Option(value[0].toUpperCase() + value.slice(1), value);
       }
-      teamSelect.value = ${JSON.stringify(DEFAULT_TEAM)};
+      function showTeams(preferred) {
+        const available = teams[sizeSelect.value];
+        teamSelect.replaceChildren(...available.map(option));
+        if (available.includes(preferred)) teamSelect.value = preferred;
+      }
+      sizeSelect.replaceChildren(...Object.keys(teams).map(option));
+      sizeSelect.value = ${JSON.stringify(DEFAULT_GAME_SIZE)};
+      showTeams(${JSON.stringify(DEFAULT_TEAM)});
       let currentInvites = [];
+      sizeSelect.addEventListener("change", () => {
+        showTeams(teamSelect.value);
+        renderInvites(currentInvites);
+      });
       teamSelect.addEventListener("change", () => renderInvites(currentInvites));
 
       function fmtUptime(s) {
@@ -74,13 +88,14 @@ export const STATUS_PAGE = `<!doctype html>
       let renderedInvites = "";
       function renderInvites(invites) {
         currentInvites = invites;
-        const key = JSON.stringify([invites, teamSelect.value]);
+        const key = JSON.stringify([invites, sizeSelect.value, teamSelect.value]);
         if (key === renderedInvites) return;
         renderedInvites = key;
         const root = $("invites");
         root.replaceChildren();
         for (const base of invites) {
           const invite = new URL(base);
+          invite.searchParams.set("size", sizeSelect.value);
           invite.searchParams.set("team", teamSelect.value);
           const url = invite.toString();
           const row = document.createElement("div");

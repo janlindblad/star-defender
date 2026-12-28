@@ -63,7 +63,9 @@ The coordinates, frame rate and timing diagnostics are only shown with `?debug`,
 the view.
 
 Players who choose the same color are teammates: their ships still collide, but do not damage one another.
-The eight color-coded team bases sit at equal intervals around a ring. Players join and respawn in separate,
+Choose **Small** (4096 × 4096, 2 bases), **Medium** (6144 × 6144, 4 bases), or **Large** (8192 × 8192, 8 bases)
+before launching. Each size is a separate multiplayer lobby, with bases evenly spaced across the wrap seams too.
+Players join and respawn in separate,
 unoccupied spots inside their own base. If all spawn spots are blocked, they wait for one to open.
 Inside your own base, press **B** or use the **Upgrade** button to spend your six starting skillpoints.
 Players start at rank 10 in the standard attributes (including five free ranks). Hull, engine thrust, handling, top speed, shot fire rate, and
@@ -102,8 +104,9 @@ Only teammates can pass through an active base shield. It has 1,500 HP and regen
 faster at higher health; once destroyed it does not return. Behind it the station has 600 armor HP and a damage
 threshold of 10, which falls by 10% per penetrating hit like ship armor. Enemies can enter the former shield area once
 the shield falls, and pass through the station when its armor is gone. The base remains usable.
-Each station has four cannons: each targets its closest visible enemy outside its base and fires once per second, at standard bullet
-speed with twice a starting player's bullet damage. The station's docking bays remain visual only.
+Each station has six cannons, with 180° outward arcs aimed 60° apart. Each cannon fires at most once per second
+and only at a recent attacker whose entire ship is within the base's view. Its rounds travel at standard bullet speed
+and deal twice a starting player's bullet damage.
 
 Every base has an indestructible energy core. After breaching an enemy shield and armor, approach a core and press
 **E** at the **Tow (E)** prompt. Tow it into your own base and press **E** at **Deposit (E)**. A base without its own
@@ -115,14 +118,14 @@ it remains deposited, it adds 20% each to maximum shield, maximum armor, and can
 Deposited cores can be stolen again once the host base is breached, removing their bonuses. A bonus does not restore
 an already-destroyed shield or armor.
 To change colors, use **Return to lobby** and launch again. The server status page at
-`http://localhost:8080/` can create and copy a join link for any team; a `?team=blue`
-parameter on a client URL selects that team over your saved choice (use `&team=blue` if the URL already has parameters).
+`http://localhost:8080/` can create and copy a join link for any lobby and team. For example,
+`?size=small&team=blue` selects Small and Blue over your saved choices.
 
 Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
 
 ## How it works
 
-- The world is a 4096×4096 wrapping (toroidal) plane: leaving one edge re-enters on the opposite side.
+- Each world wraps: leaving one edge re-enters on the opposite side.
   The wrap seam is drawn as a red grid line in the client.
 - The server ([`server/src/game.ts`](./server/src/game.ts)) is authoritative: it simulates ships at 30 Hz from the
   players' inputs and sends each player nearby ships, shots, and ordinary asteroids (plus a margin), measured across the seam.
@@ -135,7 +138,7 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   ordinary asteroids at a 0.2 restitution coefficient. When two IAOs collide, one merges into the other, adding half
   its radius and half its velocity. It continually faces the closest living player, but only retargets its velocity
   toward that player after other collisions or when shot.
-- Shots are solid dots that travel for up to three seconds. Enemy ships and hostile base defenses take damage,
+- Shots are glowing dots that travel for up to three seconds. Enemy ships and hostile base defenses take damage,
   while teammates and the IAO stop shots without taking damage. Ordinary asteroids split into
   two fragments
   90° apart until they are too small to split again. Once the last piece is destroyed, the original

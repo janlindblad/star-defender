@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { ShipState } from "@star-defender/shared";
-import { interpolateShip } from "./interpolation";
+import { WORLDS, type ShipState } from "@star-defender/shared";
+import { interpolatePosition, interpolateShip } from "./interpolation";
+
+test("interpolation follows the shortest path across the selected world's seams", () => {
+  for (const { size } of Object.values(WORLDS)) {
+    assert.deepEqual(interpolatePosition({ x: size - 10, y: 20 }, { x: 10, y: size - 20 }, 0.5, size), { x: 0, y: 0 });
+  }
+});
 
 test("ship interpolation preserves state fields and interpolates velocity, throttle and aim", () => {
   const before: ShipState = {

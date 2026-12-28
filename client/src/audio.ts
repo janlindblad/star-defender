@@ -1,5 +1,5 @@
 import {
-  VIEW_SIZE, WORLD_HEIGHT, WORLD_WIDTH, wrapDelta,
+  VIEW_SIZE, wrapDelta,
   type BeamState, type ExplosionKind, type ExplosionState, type Vec2, type WeaponFire,
 } from "@star-defender/shared";
 
@@ -17,21 +17,21 @@ const SOUNDS = {
   bump:     { duration: 0.19, cutoff: 450, pitch: 100, end: 42, volume: 0.20 },
 } satisfies Record<Sound, { duration: number; cutoff: number; pitch: number; end: number; volume: number }>;
 
-function relative(pos: Vec2, listener: Vec2): Vec2 {
+function relative(pos: Vec2, listener: Vec2, size: number): Vec2 {
   return {
-    x: wrapDelta(pos.x - listener.x, WORLD_WIDTH),
-    y: wrapDelta(pos.y - listener.y, WORLD_HEIGHT),
+    x: wrapDelta(pos.x - listener.x, size),
+    y: wrapDelta(pos.y - listener.y, size),
   };
 }
 
-function closestBeamPoint(beams: readonly BeamState[], listener: Vec2): Vec2 | undefined {
+function closestBeamPoint(beams: readonly BeamState[], listener: Vec2, size: number): Vec2 | undefined {
   let closest: Vec2 | undefined;
   let best = Infinity;
   for (const { points } of beams) {
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1];
       const b = points[i];
-      const mid = relative({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, listener);
+      const mid = relative({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, listener, size);
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const lengthSquared = dx * dx + dy * dy;
@@ -110,21 +110,21 @@ export class GameAudio {
     if (audio) audio.output.gain.setTargetAtTime(muted ? 0 : 0.55, audio.ctx.currentTime, 0.025);
   }
 
-  update(listener: Vec2, fires: readonly WeaponFire[], beams: readonly BeamState[], explosions: readonly ExplosionState[]): void {
+  update(listener: Vec2, fires: readonly WeaponFire[], beams: readonly BeamState[], explosions: readonly ExplosionState[], size: number): void {
     const audio = this.audio;
     if (!audio || this.muted || audio.ctx.state !== "running") return;
     const now = audio.ctx.currentTime;
-    const point = closestBeamPoint(beams, listener);
+    const point = closestBeamPoint(beams, listener, size);
     audio.laserGain.gain.cancelScheduledValues(now);
     audio.laserGain.gain.setTargetAtTime(point ? 0.7 * attenuation(point) : 0, now, 0.035);
     audio.laserGain.gain.setTargetAtTime(0, now + 0.15, 0.04); // Also fades if snapshots stop arriving.
     if (point) audio.laserPan.pan.setTargetAtTime(stereo(point.x), now, 0.05);
 
     for (const fire of fires) {
-      this.play(fire.weapon === "missile" ? "launch" : "cannon", relative(fire.pos, listener));
+      this.play(fire.weapon === "missile" ? "launch" : "cannon", relative(fire.pos, listener, size));
     }
     for (const explosion of explosions) {
-      if (explosion.age === 0) this.play(explosion.kind, relative(explosion.pos, listener));
+      if (explosion.age === 0) this.play(explosion.kind, relative(explosion.pos, listener, size));
     }
   }
 

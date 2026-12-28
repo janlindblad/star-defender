@@ -5,6 +5,7 @@ import {
   BASE_ARMOR_MAX,
   BASE_ARMOR_RADIUS,
   BASE_ARMOR_THRESHOLD,
+  BASE_CANNON_MOUNTS,
   BASE_SHIELD_MAX,
   CANNON_DOUBLE_DELAY,
   MAX_ARMOR,
@@ -15,9 +16,11 @@ import {
   THROTTLE_START,
   TEAM_BASES,
   TEAM_BASE_RADIUS,
+  VIEW_SIZE,
   WEAPON_SWITCH_DELAY,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  WORLDS,
   nextThrottle,
   wrap,
   wrapDelta,
@@ -111,6 +114,7 @@ test("a shield-breaking missile still protects ships inside from that blast", ()
     angle: Math.PI, speed: 0, damage: 30, remaining: 0,
   }, { x: base.x + TEAM_BASE_RADIUS + 1, y: base.y });
   assert.equal(base.shield, 0);
+  assert.ok(base.attackers.has("enemy"));
   assert.equal(shipOf(game, "inside").armor, MAX_ARMOR);
   assert.equal(shipOf(game, "inside").hp, 75);
 });
@@ -125,6 +129,7 @@ test("hostile lasers damage the shield and apply armor threshold to damage per s
   enemy.weapon = "laser";
   game["fireLasers"]([enemy], 1);
   assert.equal(base.shield, BASE_SHIELD_MAX - 67.5);
+  assert.ok(base.attackers.has(enemy.id));
   const underAttack = () => game.basesFor().find((item) => item.team === "red")!.underAttack;
   assert.equal(underAttack(), true);
   game.step(2);
@@ -174,54 +179,90 @@ test("base breach opens the shield area before allowing enemies through station 
   assert.ok(enemy.x - base.x < BASE_ARMOR_RADIUS + SHIP_RADIUS);
 });
 
-test("four base cannons track their closest enemy and fire once per second", () => {
+test("six base cannons retaliate outward against attackers, not closer bystanders", () => {
   const game = new Game();
   clearAsteroids(game);
   disableBaseCannons(game);
   const base = game["bases"].find((item) => item.team === "red")!;
   base.cannonCooldowns.fill(0);
-  game.addShip("east", "East", { x: base.x + 450, y: base.y }, "blue");
-  game.addShip("north", "North", { x: base.x, y: base.y - 450 }, "green");
-  game.addShip("ally", "Ally", { x: base.x + 300, y: base.y }, "red");
+  for (const [id, side] of [["north", -1], ["south", 1]] as const) {
+    game.addShip(id, id, { x: base.x, y: base.y + side * 400 }, "blue");
+  }
+  game.addShip("bystander", "Bystander", { x: base.x + 300, y: base.y }, "blue");
   game["updateBases"](0.01);
-  const shots = game["shots"].filter((shot) => shot.ownerId.startsWith("base:red:"));
-  assert.equal(shots.length, 4);
-  assert.equal(shots[0].vy, 0);
-  assert.ok(shots[0].vx > 0);
-  assert.ok(shots[3].vy < 0);
-  assert.equal(shots[0].damage, 30);
-  assert.ok(Math.abs(Math.hypot(shots[0].vx, shots[0].vy) - 650) < 1e-9);
+  assert.equal(game["shots"].length, 0);
+  for (const [id, side] of [["north", -1], ["south", 1]] as const) {
+    game["shots"].push({
+      id, ownerId: id, team: "blue", pos: { x: base.x, y: base.y + side * 365 },
+      vx: 0, vy: -side * 650, damage: 10, remaining: 1,
+    });
+  }
+  game["moveShots"](0.2);
+  game["updateBases"](0.01);
+  const shots = game["shots"];
+  assert.equal(shots.length, 6);
+  for (const [i, shot] of shots.entries()) {
+    const mount = BASE_CANNON_MOUNTS[i];
+    assert.equal(shot.targetId, mount.y < 0 ? "north" : "south");
+    assert.ok(Math.abs(shot.pos.x - base.x - mount.x) < 1e-9);
+    assert.ok(Math.abs(shot.pos.y - base.y - mount.y) < 1e-9);
+    assert.ok(shot.vx * mount.x + shot.vy * mount.y > 0);
+    assert.equal(shot.damage, 30);
+  }
   game["updateBases"](0.99);
-  assert.equal(game["shots"].length, 4);
+  assert.equal(game["shots"].length, 6);
   game["updateBases"](0.01);
-  assert.equal(game["shots"].length, 8);
+  assert.equal(game["shots"].length, 12);
+
+  const bystander = game["ships"].get("bystander")!;
+  Object.assign(bystander, { x: base.x, y: base.y - 310 });
+  game["moveShots"](0.4);
+  assert.equal(bystander.armor, MAX_ARMOR);
+  assert.ok(game["ships"].get("north")!.armor < MAX_ARMOR);
 });
 
-test("base cannons ignore enemies inside their base and target enemies outside", () => {
+test("base cannons require the whole attacker in view and stop after the attack ends", () => {
   const game = new Game();
   clearAsteroids(game);
   disableBaseCannons(game);
   const base = game["bases"].find((item) => item.team === "red")!;
   base.shield = 0;
-  base.armor = 0;
   base.cannonCooldowns.fill(0);
-  game.addShip("inside", "Inside", { x: base.x + TEAM_BASE_RADIUS - SHIP_RADIUS, y: base.y }, "blue");
-
+  const limit = VIEW_SIZE / 2 - SHIP_RADIUS;
+  game.addShip("attacker", "Attacker", { x: base.x, y: base.y + limit + 1 }, "blue");
+  const attacker = game["ships"].get("attacker")!;
+  game["damageBase"](base, BASE_ARMOR_THRESHOLD + 1, undefined, attacker.id);
   game["updateBases"](0.01);
   assert.equal(game["shots"].length, 0);
 
-  game.addShip("outside", "Outside", { x: base.x, y: base.y + 450 }, "green");
+  attacker.y--;
   game["updateBases"](0.01);
-  const shots = game["shots"].filter((shot) => shot.ownerId.startsWith("base:red:"));
-  assert.equal(shots.length, 4);
-  assert.ok(shots[0].vx < 0 && shots[0].vy > 0, "the east cannon aims at the outside enemy");
-
-  game.removeShip("outside");
-  const inside = game["ships"].get("inside")!;
-  inside.x += 1;
+  assert.equal(game["shots"].length, 3);
+  base.armor = 0;
+  attacker.y = base.y + TEAM_BASE_RADIUS - SHIP_RADIUS;
   base.cannonCooldowns.fill(0);
   game["updateBases"](0.01);
-  assert.equal(game["shots"].length, 8, "an enemy just outside the boundary can be targeted");
+  assert.equal(game["shots"].length, 3, "a ship fully inside the base is ignored");
+
+  game["clockMs"] += 2500;
+  attacker.y = base.y + limit;
+  game["updateBases"](0.01);
+  assert.equal(game["shots"].length, 3);
+});
+
+test("every game size uses its own bases and wraps ship movement and visibility at its seam", () => {
+  for (const size of ["small", "medium", "large"] as const) {
+    const world = WORLDS[size];
+    const game = new Game(size);
+    clearAsteroids(game);
+    assert.deepEqual(game.basesFor().map(({ team }) => team), world.bases.map(({ team }) => team));
+    game.addShip("a", "A", { x: world.size - 2, y: 10, vx: 120 }, "red");
+    game.addShip("b", "B", { x: 100, y: world.size - 10 }, "blue");
+    assert.ok(game.snapshotFor("a").some(({ id }) => id === "b"));
+    game.step(0.05);
+    const { x } = shipOf(game, "a").pos;
+    assert.ok(x > 0 && x < 5);
+  }
 });
 
 test("a tapped booster accelerates without thrust, empties, and needs a fresh press after recharge", () => {

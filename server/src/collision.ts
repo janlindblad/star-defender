@@ -1,8 +1,4 @@
 import {
-  TEAM_BASE_RADIUS,
-  TEAM_BASES,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
   wrap,
   wrapDelta,
   type TeamColor,
@@ -35,9 +31,9 @@ export function impactDamage(theta: number, impactSpeed: number): number {
 }
 
 /** First contact along a displacement in the wrapping world, or Infinity on a miss. */
-export function circleHitTime(start: Vec2, dx: number, dy: number, center: Vec2, radius: number): number {
-  const x = wrapDelta(start.x - center.x, WORLD_WIDTH);
-  const y = wrapDelta(start.y - center.y, WORLD_HEIGHT);
+export function circleHitTime(start: Vec2, dx: number, dy: number, center: Vec2, radius: number, size: number): number {
+  const x = wrapDelta(start.x - center.x, size);
+  const y = wrapDelta(start.y - center.y, size);
   const gap = x * x + y * y - radius * radius;
   if (gap <= 0) return 0;
   const approach = x * dx + y * dy;
@@ -53,16 +49,16 @@ export function moveAgainstBases(
   radius: number,
   dx: number,
   dy: number,
-  team?: TeamColor,
-  barriers: readonly { x: number; y: number; team: TeamColor; radius: number }[] =
-    TEAM_BASES.map((base) => ({ ...base, radius: TEAM_BASE_RADIUS })),
+  team: TeamColor | undefined,
+  barriers: readonly { x: number; y: number; team: TeamColor; radius: number }[],
+  size: number,
 ): boolean {
   const travelSquared = dx * dx + dy * dy;
   for (const base of barriers) {
     if (base.team === team || base.radius <= 0) continue;
     const reach = base.radius + radius;
-    const x = wrapDelta(pos.x - base.x, WORLD_WIDTH);
-    const y = wrapDelta(pos.y - base.y, WORLD_HEIGHT);
+    const x = wrapDelta(pos.x - base.x, size);
+    const y = wrapDelta(pos.y - base.y, size);
     const gap = x * x + y * y - reach * reach;
     let t = 0;
     if (gap > 0) {
@@ -87,11 +83,11 @@ export function moveAgainstBases(
       body.vy -= 2 * inwardSpeed * ny;
     }
     // Stay just outside the shield to keep roundoff from trapping outward motion.
-    pos.x = wrap(base.x + nx * (reach + 1e-9), WORLD_WIDTH);
-    pos.y = wrap(base.y + ny * (reach + 1e-9), WORLD_HEIGHT);
+    pos.x = wrap(base.x + nx * (reach + 1e-9), size);
+    pos.y = wrap(base.y + ny * (reach + 1e-9), size);
     return true;
   }
-  pos.x = wrap(pos.x + dx, WORLD_WIDTH);
-  pos.y = wrap(pos.y + dy, WORLD_HEIGHT);
+  pos.x = wrap(pos.x + dx, size);
+  pos.y = wrap(pos.y + dy, size);
   return false;
 }

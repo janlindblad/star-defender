@@ -91,7 +91,8 @@ test("deposited cores stack buffs, reward present teammates once, and can be sto
   game.addShip("late", "Late", {}, "blue");
   assert.equal(game.progressionFor("late")!.skillPoints, 6);
   position(game, "red", "red");
-  Object.assign(game["ships"].get("red")!, { x: blue.x + 450, y: blue.y });
+  Object.assign(game["ships"].get("red")!, { x: blue.x + 400, y: blue.y });
+  game["damageBase"](blue, 1, undefined, "red");
   blue.cannonCooldowns.fill(0);
   game["updateBases"](0.01);
   const cannonShot = game["shots"].find((shot) => shot.ownerId.startsWith("base:blue:"))!;
