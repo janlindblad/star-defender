@@ -6,6 +6,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import {
   SERVER_PORT,
   TICK_RATE,
+  isCannonMode,
   isTeamColor,
   isUpgradeAttribute,
   isWeaponType,
@@ -65,6 +66,9 @@ function parseMessage(data: unknown): ClientMessage | undefined {
   if (msg?.type === "weapon" && isWeaponType(msg.weapon)) {
     return { type: "weapon", weapon: msg.weapon };
   }
+  if (msg?.type === "cannon-mode" && isCannonMode(msg.mode)) {
+    return { type: "cannon-mode", mode: msg.mode };
+  }
   if (
     msg?.type === "input" &&
     typeof msg.thrust === "boolean" &&
@@ -121,6 +125,8 @@ wss.on("connection", (ws) => {
       );
     } else if (msg.type === "weapon" && players.has(id)) {
       game.selectWeapon(id, msg.weapon);
+    } else if (msg.type === "cannon-mode" && players.has(id)) {
+      game.selectCannonMode(id, msg.mode);
     } else if (msg.type === "input" && players.has(id)) {
       const { thrust, turn, fire, boost, aimOffset, steer } = msg;
       const input: InputState = { thrust, turn, fire, boost, aimOffset, steer };
@@ -159,6 +165,7 @@ setInterval(() => {
       shots: game.shotsFor(id),
       missiles: game.missilesFor(id),
       beams: game.beamsFor(id),
+      weaponFires: game.weaponFiresFor(id),
       respawnIn: game.respawnIn(id),
       player,
     });

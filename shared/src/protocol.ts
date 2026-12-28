@@ -5,7 +5,7 @@ import type {
   UpgradeAttribute,
   UpgradeFailureReason,
 } from "./upgrades";
-import type { WeaponType } from "./weapons";
+import type { CannonMode, WeaponType } from "./weapons";
 
 export const SERVER_PORT = 8080;
 
@@ -20,6 +20,7 @@ export interface BaseState {
   armor: number;
   armorThreshold: number;
   cannonAngles: number[];
+  underAttack: boolean;
 }
 
 export interface ShipState {
@@ -105,11 +106,19 @@ export interface MissileState {
   angle: number;
 }
 
+/** An audible weapon launch during this tick, independent of projectile lifetime. */
+export interface WeaponFire {
+  weapon: "cannon" | "missile";
+  pos: Vec2;
+}
+
 /** A laser beam fired this tick. */
 export interface BeamState {
   /** The firing ship's id. */
   id: string;
   team: TeamColor;
+  /** Damage ramp from 0 (base power) to 1 (fully focused). */
+  focus?: number;
   /**
    * The beam's path: the muzzle, then each bounce, then where it ends. Coordinates are continuous
    * (not wrapped), so a beam crossing the world seam may leave the [0, size) range.
@@ -135,6 +144,7 @@ export type ClientMessage =
   | { type: "upgrade"; attribute: UpgradeAttribute }
   | { type: "refund"; attribute: UpgradeAttribute }
   | { type: "weapon"; weapon: WeaponType }
+  | { type: "cannon-mode"; mode: CannonMode }
   | ({ type: "input" } & InputState);
 
 /** Messages sent from server to client. */
@@ -162,6 +172,7 @@ export type ServerMessage =
       missiles: MissileState[];
       /** Laser beams being fired this tick. */
       beams: BeamState[];
+      weaponFires: WeaponFire[];
       /** Whole seconds until eligible to spawn; 0 means waiting for a clear spot. */
       respawnIn?: number;
       /** Private progression and base access state for the receiving player. */

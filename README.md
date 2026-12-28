@@ -59,7 +59,7 @@ Players who choose the same color are teammates: their ships still collide, but 
 The eight color-coded team bases sit at equal intervals around a ring. Players join and respawn in separate,
 unoccupied spots inside their own base. If all spawn spots are blocked, they wait for one to open.
 Inside your own base, press **B** or use the **Upgrade** button to spend your six starting skillpoints.
-Players start at rank 10 in each attribute (including five free ranks). Hull, engine thrust, handling, top speed, shot fire rate, and
+Players start at rank 10 in the standard attributes (including five free ranks). Hull, engine thrust, handling, top speed, shot fire rate, and
 shot damage each increase by 20% of their base value per point, with no rank limit. The same applies to boost duration,
 the extra top speed while boosting, and the recharge rate. Base values have been
 reduced by 50%.
@@ -67,21 +67,30 @@ Use **Refund 1 point** to remove one rank from an attribute and return that skil
 Every ship carries all three weapons, but only one can fire at a time. Press **1**, **2** or **3** (or tap a weapon slot)
 to switch in the base or in flight. Switching takes 0.35 s and blocks firing until it completes. The target slot is
 highlighted in amber while switching, then turns green when active.
-- **1 — Cannon** (default): solid shots at your shot fire rate.
-- **2 — Laser**: an instant beam, about a screen width long, that deals damage for as long as fire is held (shot damage ×
-  fire rate per second). It stops at the first ship and bounces off asteroids, the IAO and hostile shields up to twice,
-  losing 25% potency per bounce; it never breaks rocks.
+- **1 — Cannon** (default): solid shots at your shot fire rate. Upgrade **Cannon pattern** once for **Double forward**
+  (a second shot about 80 ms later, even on a tap), then again for **Triple spread** (one shot on target and one at
+  30° to either side). Pick any unlocked pattern in **Ship info** in base or in flight.
+- **2 — Laser**: an instant, color-shifting beam that crackles while firing. It starts at 900 units of range and 11.25
+  damage per second. **Laser intensity** and **Laser range** start at rank 0 and separately add 20% of their base
+  value per point, up to rank 5 for range. Holding the beam steady builds up to four times its starting power over
+  three seconds; moving the beam's aim or muzzle, or releasing fire, resets it. The beam deals six times its usual
+  damage to hostile base shields, making it the best weapon for wearing them down. Range includes bounces. The
+  beam stops at the first ship and bounces off asteroids, the IAO and hostile shields up to twice, losing 25%
+  potency per bounce; it never breaks rocks.
 - **3 — Missiles**: one in flight at a time, at moderate speed (plus your forward speed), steered with **Z / X** or **J / K**
   at a limited turn rate. A missile explodes on impact (or after 4 s), dealing three times your shot damage to every
   ship within reach, including yours and your teammates', and breaking nearby rocks; active base shields protect ships
   inside from blasts outside. You carry 10.
 
 Nothing can be fired inside your own base. While there, your hull is repaired at 10% per second and your missiles are restocked.
+When your base is off-screen, the edge arrow points back to it along the shortest route. The arrow pulses orange and
+shows **Base under attack** after hostile hits to the base. Your viewport edges flash red when you're hit, even if armor
+blocks the damage. Use **Mute sound** in **Ship info** to silence combat effects.
 Skillpoints are not earned during play yet.
 Destroying an ordinary asteroid with a shot awards one asteroid point to the shooter; splitting one does not.
 An asteroid has a 20% chance to produce a drop when destroyed. In 5% of those cases, another IAO appears immediately
 at the destroyed asteroid; otherwise, it leaves a rotating upgrade pickup. Collecting a pickup lowers one random
-attribute rank by 1 and raises a different rank by 2.
+stat rank by 1 and raises a different rank by 2. Pickups cannot unlock cannon patterns or raise laser range above its cap.
 Only teammates can pass through an active base shield. It has 1,500 HP and regenerates from 3 to 30 HP per second,
 faster at higher health; once destroyed it does not return. Behind it the station has 600 armor HP and a damage
 threshold of 10, which falls by 10% per penetrating hit like ship armor. Enemies can enter the former shield area once
@@ -125,6 +134,7 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   which rotate around their mounts to follow aim. Ships collide as circles of `SHIP_RADIUS` (32).
   After editing the [design sheet](./assets/ship-concepts.svg), run `npm run sync-ship` to regenerate the sprites.
 - Team bases use the top-down [station sprite](./assets/station.svg); the team-colored shield shows the actual base boundary.
+  Both ships and bases have marker lights, a fixed forward spotlight, and flashlights that follow their autocannons.
 - The engine builds up while thrust is held: 30% of full thrust at first, reaching 100% after 1.5 s, and fading out
   0.3 s after release ([`shared/src/throttle.ts`](./shared/src/throttle.ts)). The server scales acceleration by this
   throttle and sends it with each ship; the client draws every ship's engine flame from it, so the flame grows as the
@@ -132,6 +142,6 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
 - A destroyed ship explodes for 3 s (flash, fireball, shockwave, sparks, fragments, smoke). Shots that split or remove an
   asteroid throw out a smaller, quieter burst of rock chips and dust (1 s / 1.5 s), a shot glancing off the
   indomitable asteroid gives a brief spark, and a hard ship-asteroid hit raises a small dust puff. The server reports
-  each running effect to nearby players with its kind and age; they are purely visual and never affect ships or
+  each running effect to nearby players with its kind and age for visuals and positional audio; the effects never affect ships or
   asteroids. See [`client/src/explosion.ts`](./client/src/explosion.ts) and
   [`client/src/rock-explosion.ts`](./client/src/rock-explosion.ts).

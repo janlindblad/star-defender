@@ -5,11 +5,16 @@ import {
   BASE_ARMOR_RADIUS,
   BASE_ARMOR_THRESHOLD,
   BASE_SHIELD_MAX,
+  CANNON_DOUBLE_DELAY,
+  CANNON_MODES,
+  CANNON_SPREAD_ANGLE,
   DEFAULT_WEAPON,
   EXPLOSION_DURATION_MS,
   LASER_BOUNCE_LOSS,
+  LASER_FOCUS_MULTIPLIER,
+  LASER_FOCUS_SECONDS,
   LASER_MAX_BOUNCES,
-  LASER_RANGE,
+  LASER_SHIELD_MULTIPLIER,
   MISSILE_BLAST_RADIUS,
   MISSILE_CAPACITY,
   MISSILE_DAMAGE_FACTOR,
@@ -28,6 +33,7 @@ import {
   TEAM_BASE_RADIUS,
   TEAM_BASES,
   UPGRADE_DEFINITIONS,
+  UPGRADE_MAX_RANKS,
   VIEW_SIZE,
   WEAPON_SWITCH_DELAY,
   WORLD_HEIGHT,
@@ -41,6 +47,7 @@ import {
   type AsteroidState,
   type BaseState,
   type BeamState,
+  type CannonMode,
   type ExplosionKind,
   type ExplosionState,
   type InputState,
@@ -56,6 +63,7 @@ import {
   type TeamColor,
   type Vec2,
   type WeaponType,
+  type WeaponFire,
 } from "@star-defender/shared";
 import { circleHitTime, impactDamage, moveAgainstBases } from "./collision";
 
@@ -105,6 +113,9 @@ const BASE_REPAIR_RATE = 0.1;
 const SHIELD_REGEN_MIN = 3;
 const SHIELD_REGEN_RANGE = 27;
 const BASE_CANNON_RADIUS = BASE_ARMOR_RADIUS - 10;
+const BASE_ATTACK_WARNING_MS = 2500;
+const LASER_FOCUS_TRAVEL = 8; // world units, measured from the start of the hold
+const LASER_FOCUS_TURN = Math.PI / 180;
 /** Spawn slots inside a team base are spaced so ships leave a hull-sized gap between them. */
 const SPAWN_SPACING = SHIP_RADIUS * 3 + 4;
 const SPAWN_LIMIT = (TEAM_BASE_RADIUS - SHIP_RADIUS) / SPAWN_SPACING;
@@ -145,12 +156,16 @@ interface Ship {
   /** Seconds until respawn while destroyed (hp is 0), otherwise 0. */
   respawnTimer: number;
   shotCooldown: number;
+  followUpIn?: number;
+  cannonMode: CannonMode;
+  hits: number;
   firePressed: boolean;
   /** Simulated time of the last asteroid bump effect, to keep a ship rubbing along a rock from spamming them. */
   lastBumpMs: number;
   input: InputState;
   weapon: WeaponType;
   weaponSwitch?: { target: WeaponType; remaining: number };
+  laserFocus?: { origin: Vec2; aim: number; held: number };
   missiles: number;
 }
 
@@ -178,10 +193,11 @@ interface Shot extends ShotState {
   remaining: number;
 }
 
-interface Base extends BaseState {
+interface Base extends Omit<BaseState, "underAttack"> {
   x: number;
   y: number;
   cannonCooldowns: number[];
+  attackedUntil: number;
 }
 
 const NO_INPUT: InputState = { thrust: false, turn: 0, fire: false };
@@ -196,6 +212,7 @@ export class Game {
     armorThreshold: BASE_ARMOR_THRESHOLD,
     cannonAngles: [0, Math.PI / 2, Math.PI, -Math.PI / 2],
     cannonCooldowns: [0, 0, 0, 0],
+    attackedUntil: 0,
   }));
   private asteroids: Asteroid[];
   private upgradeDrops: UpgradeDropState[] = [];
@@ -208,6 +225,7 @@ export class Game {
   private missiles: Missile[] = [];
   /** Laser beams fired during the last step. */
   private beams: BeamState[] = [];
+  private weaponFires: WeaponFire[] = [];
   private pendingAsteroids = new Set<Asteroid["origin"]>();
   private nextAsteroidId = 1;
   private nextIaoId = 1;
@@ -242,9 +260,10 @@ export class Game {
   }
 
   basesFor(): BaseState[] {
-    return this.bases.map(({ team, shield, armor, armorThreshold, cannonAngles }) => ({
+    return this.bases.map(({ team, shield, armor, armorThreshold, cannonAngles, attackedUntil }) => ({
       team, shield, armor, armorThreshold: armor > 0 ? armorThreshold : 0,
       cannonAngles: [...cannonAngles],
+      underAttack: this.clockMs < attackedUntil,
     }));
   }
 
@@ -255,14 +274,16 @@ export class Game {
     }));
   }
 
-  private damageBase(base: Base, amount: number): void {
+  private damageBase(base: Base, amount: number, duration?: number): void {
+    if (base.shield <= 0 && base.armor <= 0) return;
+    base.attackedUntil = this.clockMs + BASE_ATTACK_WARNING_MS;
     if (base.shield > 0) {
-      base.shield = Math.max(0, base.shield - amount);
+      base.shield = Math.max(0, base.shield - amount * (duration ?? 1));
       return;
     }
-    if (base.armor <= 0 || amount <= base.armorThreshold) return;
-    base.armor = Math.max(0, base.armor - (amount - base.armorThreshold));
-    base.armorThreshold *= ARMOR_THRESHOLD_RETENTION;
+    if (amount <= base.armorThreshold) return;
+    base.armor = Math.max(0, base.armor - (amount - base.armorThreshold) * (duration ?? 1));
+    base.armorThreshold *= Math.pow(ARMOR_THRESHOLD_RETENTION, duration ?? 1);
   }
 
   private updateBases(dt: number): void {
@@ -300,6 +321,7 @@ export class Game {
           pos: { x, y }, vx: Math.cos(angle) * SHOT_SPEED, vy: Math.sin(angle) * SHOT_SPEED,
           damage: 2 * upgradeValue("shotDamage", STARTING_UPGRADE_RANK), remaining: SHOT_LIFETIME,
         });
+        this.weaponFires.push({ weapon: "cannon", pos: { x, y } });
         base.cannonCooldowns[i] = 1;
       }
     }
@@ -337,6 +359,8 @@ export class Game {
       upgrades,
       respawnTimer: 0,
       shotCooldown: 0,
+      cannonMode: "single",
+      hits: 0,
       firePressed: false,
       lastBumpMs: -Infinity,
       input: NO_INPUT,
@@ -364,6 +388,9 @@ export class Game {
     if (ship) {
       if (input.fire && !ship.input.fire) ship.firePressed = true;
       if (input.boost && !ship.input.boost && ship.hp > 0) ship.boostPressed = true;
+      if (!input.fire || (ship.laserFocus && Math.abs(wrapDelta(
+        ship.angle + (input.aimOffset ?? 0) - ship.laserFocus.aim, 2 * Math.PI,
+      )) >= LASER_FOCUS_TURN)) ship.laserFocus = undefined;
       ship.input = input;
     }
   }
@@ -378,6 +405,8 @@ export class Game {
       inBase: this.isInTeamBase(ship),
       weapon: ship.weapon,
       ...(ship.weaponSwitch && { pendingWeapon: ship.weaponSwitch.target }),
+      cannonMode: ship.cannonMode,
+      hits: ship.hits,
       missiles: ship.missiles,
       boostCharge: ship.boostCharge,
     };
@@ -387,15 +416,25 @@ export class Game {
     const ship = this.ships.get(id);
     if (!ship || ship.hp <= 0 || weapon === (ship.weaponSwitch?.target ?? ship.weapon)) return;
     ship.weaponSwitch = { target: weapon, remaining: WEAPON_SWITCH_DELAY };
+    ship.followUpIn = undefined;
+    ship.laserFocus = undefined;
+  }
+
+  selectCannonMode(id: string, mode: CannonMode): void {
+    const ship = this.ships.get(id);
+    if (!ship || ship.hp <= 0 || CANNON_MODES.indexOf(mode) > ship.upgrades.cannonPattern) return;
+    ship.cannonMode = mode;
   }
 
   upgrade(id: string, attribute: UpgradeAttribute): UpgradeFailureReason | undefined {
     const ship = this.ships.get(id);
     if (!ship || !this.isInTeamBase(ship)) return "outside-base";
+    if (ship.upgrades[attribute] >= (UPGRADE_MAX_RANKS[attribute] ?? Infinity)) return "max-rank";
     if (ship.skillPoints < 1) return "no-points";
 
     ship.skillPoints--;
     ship.upgrades[attribute]++;
+    if (attribute === "cannonPattern") ship.cannonMode = CANNON_MODES[ship.upgrades.cannonPattern];
     if (attribute === "hull") {
       const previousMaxHp = ship.maxHp;
       ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
@@ -410,6 +449,9 @@ export class Game {
     if (ship.upgrades[attribute] < 1) return "no-rank";
 
     ship.upgrades[attribute]--;
+    if (attribute === "cannonPattern" && CANNON_MODES.indexOf(ship.cannonMode) > ship.upgrades.cannonPattern) {
+      ship.cannonMode = CANNON_MODES[ship.upgrades.cannonPattern];
+    }
     ship.skillPoints++;
     if (attribute === "hull") {
       ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
@@ -433,6 +475,7 @@ export class Game {
   step(dt: number): void {
     this.tick++;
     this.clockMs += dt * 1000;
+    this.weaponFires = [];
     this.explosions = this.explosions.filter((e) => this.clockMs - e.startedMs < EXPLOSION_DURATION_MS[e.kind]);
     const lasers = [...this.ships.values()].filter(
       (s) => s.weapon === "laser" && !s.weaponSwitch && (s.input.fire || s.firePressed),
@@ -628,18 +671,20 @@ export class Game {
     const angle = turretHeading(s);
     const forwardSpeed = Math.max(0, s.vx * Math.cos(angle) + s.vy * Math.sin(angle));
     s.missiles--;
+    const pos = {
+      x: wrap(s.x + Math.cos(angle) * SHIP_RADIUS, WORLD_WIDTH),
+      y: wrap(s.y + Math.sin(angle) * SHIP_RADIUS, WORLD_HEIGHT),
+    };
     this.missiles.push({
       id: `missile-${this.nextMissileId++}`,
       ownerId: s.id,
-      pos: {
-        x: wrap(s.x + Math.cos(angle) * SHIP_RADIUS, WORLD_WIDTH),
-        y: wrap(s.y + Math.sin(angle) * SHIP_RADIUS, WORLD_HEIGHT),
-      },
+      pos,
       angle,
       speed: MISSILE_SPEED + forwardSpeed,
       damage: upgradeValue("shotDamage", s.upgrades.shotDamage) * MISSILE_DAMAGE_FACTOR,
       remaining: MISSILE_LIFETIME,
     });
+    this.weaponFires.push({ weapon: "missile", pos: { ...pos } });
   }
 
   /** Steers missiles with their owner's X / Z input and detonates them on impact or when their fuel runs out. */
@@ -725,15 +770,25 @@ export class Game {
   private fireLasers(ships: Ship[], dt: number): void {
     this.beams = [];
     for (const s of ships) {
-      if (s.hp <= 0 || !this.ships.has(s.id) || this.isInTeamBase(s)) continue;
+      if (s.hp <= 0 || !this.ships.has(s.id) || this.isInTeamBase(s)) {
+        s.laserFocus = undefined;
+        continue;
+      }
       const aim = turretHeading(s);
       let dirX = Math.cos(aim);
       let dirY = Math.sin(aim);
       let pos = { x: s.x + dirX * SHIP_RADIUS, y: s.y + dirY * SHIP_RADIUS };
+      if (!s.laserFocus || distanceFrom(pos, s.laserFocus.origin) >= LASER_FOCUS_TRAVEL ||
+          Math.abs(wrapDelta(aim - s.laserFocus.aim, 2 * Math.PI)) >= LASER_FOCUS_TURN) {
+        s.laserFocus = { origin: pos, aim, held: 0 };
+      }
+      const focus = s.laserFocus.held / LASER_FOCUS_SECONDS;
+      s.laserFocus.held = Math.min(LASER_FOCUS_SECONDS, s.laserFocus.held + dt);
       const points = [{ ...pos }];
-      let remaining = LASER_RANGE;
+      let remaining = upgradeValue("laserRange", s.upgrades.laserRange);
       let potency = 1;
-      const dps = upgradeValue("shotDamage", s.upgrades.shotDamage) * upgradeValue("fireRate", s.upgrades.fireRate);
+      const dps = upgradeValue("laserIntensity", s.upgrades.laserIntensity) *
+        (1 + focus * (LASER_FOCUS_MULTIPLIER - 1));
       for (let bounce = 0; ; bounce++) {
         const dx = dirX * remaining;
         const dy = dirY * remaining;
@@ -764,12 +819,8 @@ export class Game {
         pos = { x: pos.x + dx * hitTime, y: pos.y + dy * hitTime };
         points.push({ ...pos });
         if (targetBase) {
-          if (targetBase.shield > 0) {
-            this.damageBase(targetBase, dps * potency * dt);
-          } else if (dps * potency > targetBase.armorThreshold) {
-            targetBase.armor = Math.max(0, targetBase.armor - (dps * potency - targetBase.armorThreshold) * dt);
-            targetBase.armorThreshold *= Math.pow(ARMOR_THRESHOLD_RETENTION, dt);
-          }
+          const multiplier = targetBase.shield > 0 ? LASER_SHIELD_MULTIPLIER : 1;
+          this.damageBase(targetBase, dps * potency * multiplier, dt);
         }
         const hitShip: Ship | undefined = target;
         if (hitShip) {
@@ -790,7 +841,7 @@ export class Game {
         // Step off the surface so the next trace does not hit it again straight away.
         pos = { x: pos.x + (nx / length) * 1e-6, y: pos.y + (ny / length) * 1e-6 };
       }
-      this.beams.push({ id: s.id, team: s.team, points });
+      this.beams.push({ id: s.id, team: s.team, points, focus });
     }
   }
 
@@ -857,13 +908,16 @@ export class Game {
   }
 
   private collectUpgradeDrop(index: number, ship: Ship): void {
-    this.upgradeDrops.splice(index, 1);
-    const attributes = Object.keys(UPGRADE_DEFINITIONS) as UpgradeAttribute[];
+    const attributes = (Object.keys(UPGRADE_DEFINITIONS) as UpgradeAttribute[])
+      .filter((attribute) => attribute !== "cannonPattern");
     const decreaseOptions = attributes.filter((attribute) => ship.upgrades[attribute] > 0);
+    if (decreaseOptions.length === 0) return;
     const decreased = decreaseOptions[Math.floor(Math.random() * decreaseOptions.length)];
-    const increaseOptions = attributes.filter((attribute) => attribute !== decreased);
+    const increaseOptions = attributes.filter((attribute) =>
+      attribute !== decreased && ship.upgrades[attribute] + 2 <= (UPGRADE_MAX_RANKS[attribute] ?? Infinity));
     const increased = increaseOptions[Math.floor(Math.random() * increaseOptions.length)];
     const previousMaxHp = ship.maxHp;
+    this.upgradeDrops.splice(index, 1);
     ship.upgrades[decreased]--;
     ship.upgrades[increased] += 2;
     if (decreased === "hull" || increased === "hull") {
@@ -958,34 +1012,48 @@ export class Game {
     return activeTime;
   }
 
+  private fireCannon(s: Ship, spread = false): void {
+    const heading = turretHeading(s);
+    const pos = {
+      x: wrap(s.x + Math.cos(heading) * SHIP_RADIUS, WORLD_WIDTH),
+      y: wrap(s.y + Math.sin(heading) * SHIP_RADIUS, WORLD_HEIGHT),
+    };
+    for (const offset of spread ? [-CANNON_SPREAD_ANGLE, 0, CANNON_SPREAD_ANGLE] : [0]) {
+      const angle = heading + offset;
+      this.shots.push({
+        id: `shot-${this.nextShotId++}`,
+        ownerId: s.id,
+        team: s.team,
+        pos: { ...pos },
+        vx: Math.cos(angle) * SHOT_SPEED,
+        vy: Math.sin(angle) * SHOT_SPEED,
+        damage: upgradeValue("shotDamage", s.upgrades.shotDamage),
+        remaining: SHOT_LIFETIME,
+      });
+    }
+    this.weaponFires.push({ weapon: "cannon", pos });
+  }
+
   private move(dt: number): void {
     for (const s of this.ships.values()) {
       if (s.hp > 0) {
         s.angle += s.input.turn * upgradeValue("handling", s.upgrades.handling) * dt;
-        const trigger = (s.input.fire || s.firePressed) && !s.weaponSwitch && !this.isInTeamBase(s);
-        if (trigger && s.weapon === "missile") {
+        const canFire = !s.weaponSwitch && !this.isInTeamBase(s);
+        const trigger = (s.input.fire || s.firePressed) && canFire;
+        if (!canFire || s.weapon !== "cannon") s.followUpIn = undefined;
+        if (s.followUpIn !== undefined && s.followUpIn <= TIME_EPSILON) {
+          this.fireCannon(s);
+          s.followUpIn = undefined;
+        } else if (trigger && s.weapon === "missile") {
           this.launchMissile(s);
-        } else if (trigger && s.weapon === "cannon" && s.shotCooldown <= TIME_EPSILON) {
-          const aimAngle = turretHeading(s);
-          const nx = Math.cos(aimAngle);
-          const ny = Math.sin(aimAngle);
-          this.shots.push({
-            id: `shot-${this.nextShotId++}`,
-            ownerId: s.id,
-            team: s.team,
-            pos: {
-              x: wrap(s.x + nx * SHIP_RADIUS, WORLD_WIDTH),
-              y: wrap(s.y + ny * SHIP_RADIUS, WORLD_HEIGHT),
-            },
-            vx: nx * SHOT_SPEED,
-            vy: ny * SHOT_SPEED,
-            damage: upgradeValue("shotDamage", s.upgrades.shotDamage),
-            remaining: SHOT_LIFETIME,
-          });
+        } else if (trigger && s.weapon === "cannon" && s.shotCooldown <= TIME_EPSILON && s.followUpIn === undefined) {
+          this.fireCannon(s, s.cannonMode === "spread");
+          if (s.cannonMode === "double") s.followUpIn = CANNON_DOUBLE_DELAY;
           s.shotCooldown = 1 / upgradeValue("fireRate", s.upgrades.fireRate);
         }
       }
       s.firePressed = false;
+      if (s.followUpIn !== undefined) s.followUpIn = Math.max(0, s.followUpIn - dt);
       s.shotCooldown = Math.max(0, s.shotCooldown - dt);
       if (s.hp <= 0) continue;
       s.throttle = nextThrottle(s.throttle, s.input.thrust, dt);
@@ -1140,7 +1208,8 @@ export class Game {
   }
 
   private damage(ship: Ship, amount: number): void {
-    if (ship.hp <= 0) return; // already destroyed: no further damage, and no second explosion
+    if (ship.hp <= 0 || amount <= 0) return;
+    ship.hits++;
     if (ship.armor > 0) {
       if (amount <= ship.armorThreshold) return;
       amount -= ship.armorThreshold;
@@ -1160,6 +1229,8 @@ export class Game {
       ship.boostCoasting = false;
       ship.boostPressed = false;
       ship.weaponSwitch = undefined;
+      ship.followUpIn = undefined;
+      ship.laserFocus = undefined;
       ship.vx = 0;
       ship.vy = 0;
     }
@@ -1301,13 +1372,21 @@ export class Game {
   beamsFor(viewerId: string): BeamState[] {
     const viewer = this.ships.get(viewerId);
     if (!viewer) return [];
-    const half = VIEW_SIZE / 2 + INTEREST_MARGIN + LASER_RANGE;
+    const half = VIEW_SIZE / 2 + INTEREST_MARGIN;
     return this.beams
-      .filter(({ points: [start] }) =>
-        Math.abs(wrapDelta(start.x - viewer.x, WORLD_WIDTH)) <= half &&
-        Math.abs(wrapDelta(start.y - viewer.y, WORLD_HEIGHT)) <= half,
-      )
+      .filter(({ points }) => points.some((b, i) => {
+        if (i === 0) return false;
+        const a = points[i - 1];
+        return Math.abs(wrapDelta((a.x + b.x) / 2 - viewer.x, WORLD_WIDTH)) <= half + Math.abs(b.x - a.x) / 2 &&
+          Math.abs(wrapDelta((a.y + b.y) / 2 - viewer.y, WORLD_HEIGHT)) <= half + Math.abs(b.y - a.y) / 2;
+      }))
       .map((beam) => ({ ...beam, points: beam.points.map((p) => ({ ...p })) }));
+  }
+
+  weaponFiresFor(viewerId: string): WeaponFire[] {
+    const viewer = this.ships.get(viewerId);
+    if (!viewer) return [];
+    return this.weaponFires.filter(({ pos }) => distanceFrom(pos, viewer) <= VIEW_SIZE / 2 + INTEREST_MARGIN);
   }
 
   shotsFor(viewerId: string): ShotState[] {
