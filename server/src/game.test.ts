@@ -538,7 +538,7 @@ test("teammates bounce without damaging each other and their colors are visible"
 test("the arena has a random number of slow or stationary rotating asteroids", () => {
   const game = new Game();
   const asteroids = game["asteroids"];
-  const averageCount = (WORLD_WIDTH * WORLD_HEIGHT) / (300 * 300);
+  const averageCount = (WORLD_WIDTH * WORLD_HEIGHT) / (600 * 600);
   assert.ok(asteroids.length >= Math.floor(averageCount * 0.8) && asteroids.length <= Math.ceil(averageCount * 1.2));
   assert.equal(asteroids.filter((asteroid) => asteroid.indomitable).length, 1);
   for (const asteroid of asteroids) {

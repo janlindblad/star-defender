@@ -1,0 +1,38 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { ShipState } from "@star-defender/shared";
+import { interpolateShip } from "./interpolation";
+
+test("ship interpolation preserves state fields and interpolates velocity, throttle and aim", () => {
+  const before: ShipState = {
+    id: "pilot-1",
+    name: "Pilot",
+    team: "green",
+    pos: { x: 100, y: 200 },
+    velocity: { x: 20, y: -10 },
+    angle: 0,
+    hp: 80,
+    maxHp: 100,
+    throttle: 0.4,
+    aimAngle: 0,
+  };
+  const after: ShipState = {
+    ...before,
+    pos: { x: 200, y: 300 },
+    velocity: { x: 40, y: 10 },
+    angle: Math.PI / 2,
+    hp: 60,
+    maxHp: 120,
+    throttle: 1,
+    aimAngle: Math.PI / 2,
+  };
+
+  assert.deepEqual(interpolateShip(before, after, 0.5), {
+    ...after,
+    pos: { x: 150, y: 250 },
+    velocity: { x: 30, y: 0 },
+    angle: Math.PI / 4,
+    throttle: 0.7,
+    aimAngle: Math.PI / 4,
+  });
+});
