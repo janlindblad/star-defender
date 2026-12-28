@@ -1036,7 +1036,7 @@ test("destroying an ordinary asteroid can drop an upgrade", () => {
   const originalRandom = Math.random;
   Math.random = () => 0.1;
   try {
-    game["hitAsteroid"](0, shot, { x: 980, y: 500 });
+    game["hitAsteroid"](0, shot.vx, shot.vy, { x: 980, y: 500 }, shot.ownerId);
   } finally {
     Math.random = originalRandom;
   }

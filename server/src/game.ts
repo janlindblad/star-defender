@@ -389,7 +389,7 @@ export class Game {
   }
 
   /** Splits or removes an asteroid; `dirX`, `dirY` is the direction of the blow, used to split a stationary rock. */
-  private hitAsteroid(index: number, dirX: number, dirY: number, hit: Vec2): void {
+  private hitAsteroid(index: number, dirX: number, dirY: number, hit: Vec2, shooterId?: string): void {
     const asteroid = this.asteroids[index];
     if (asteroid.indomitable) {
       this.aimIaoAtClosestPlayer(asteroid);
@@ -414,7 +414,7 @@ export class Game {
           });
         }
       }
-      const shooter = this.ships.get(shot.ownerId);
+      const shooter = shooterId ? this.ships.get(shooterId) : undefined;
       if (shooter) shooter.asteroidPoints++;
       if (!this.asteroids.some((other) => other.origin === asteroid.origin)) {
         this.pendingAsteroids.add(asteroid.origin);
@@ -498,7 +498,7 @@ export class Game {
           this.hitAsteroid(asteroidIndex, shot.vx, shot.vy, {
             x: wrap(shot.pos.x + dx * hitTime, WORLD_WIDTH),
             y: wrap(shot.pos.y + dy * hitTime, WORLD_HEIGHT),
-          });
+          }, shot.ownerId);
         }
         return false;
       }
