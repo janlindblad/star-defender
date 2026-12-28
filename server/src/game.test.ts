@@ -1363,7 +1363,7 @@ test("destroying an ordinary asteroid can drop an upgrade", () => {
     remaining: 1,
   };
   const originalRandom = Math.random;
-  const randomValues = [0.1, 0.8];
+  const randomValues = [0.1, 0.95];
   Math.random = () => randomValues.shift() ?? 0.5;
   try {
     game["hitAsteroid"](0, shot.vx, shot.vy, { x: 980, y: 500 }, shot.ownerId);
@@ -1461,7 +1461,7 @@ test("destroying an ordinary asteroid can create a wormhole directly", () => {
   Object.assign(rock, { pos: { x: 1000, y: 500 }, radius: 24, origin: { radius: 24 } });
   game.addShip("a", "A", { x: 900, y: 500 }, "red");
   const originalRandom = Math.random;
-  const randomValues = [0.1, 0.55];
+  const randomValues = [0.1, 0.475];
   Math.random = () => randomValues.shift() ?? 0.5;
   try {
     game["hitAsteroid"](0, 1, 0, { x: 980, y: 500 }, "a");

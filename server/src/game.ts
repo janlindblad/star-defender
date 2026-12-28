@@ -85,7 +85,7 @@ const UPGRADE_DROP_CHANCE = 0.2;
 const UPGRADE_IAO_CHANCE = 0.05;
 const ALL_ATTRIBUTES_DROP_CHANCE = 0.2;
 const HIGHEST_ATTRIBUTE_DROP_CHANCE = 0.2;
-const WORMHOLE_DROP_CHANCE = 0.2;
+const WORMHOLE_DROP_CHANCE = 0.05;
 const ARMOR_DROP_CHANCE = 0.2;
 const ALL_ATTRIBUTES_RANK_BONUS = 10;
 const HIGHEST_ATTRIBUTE_RANK_BONUS = 5;
@@ -752,38 +752,39 @@ export class Game {
       this.asteroids.splice(index, 1);
       if (Math.random() < UPGRADE_DROP_CHANCE) {
         const dropTypeRoll = Math.random();
+        const allAttributesThreshold = UPGRADE_IAO_CHANCE + ALL_ATTRIBUTES_DROP_CHANCE;
+        const highestAttributeThreshold = allAttributesThreshold + HIGHEST_ATTRIBUTE_DROP_CHANCE;
+        const wormholeThreshold = highestAttributeThreshold + WORMHOLE_DROP_CHANCE;
+        const armorThreshold = wormholeThreshold + ARMOR_DROP_CHANCE;
         if (dropTypeRoll < UPGRADE_IAO_CHANCE) {
           const iao = this.createAsteroid({ radius: IAO_RADIUS }, asteroid.pos, true);
           this.asteroids.push(iao);
           this.aimIaoAtClosestPlayer(iao);
-        } else if (
-          dropTypeRoll <
-          UPGRADE_IAO_CHANCE +
-            ALL_ATTRIBUTES_DROP_CHANCE +
-            HIGHEST_ATTRIBUTE_DROP_CHANCE +
-            WORMHOLE_DROP_CHANCE
-        ) {
-          this.createWormhole(asteroid.pos);
-        } else {
-          const armorDropThreshold =
-            UPGRADE_IAO_CHANCE +
-            ALL_ATTRIBUTES_DROP_CHANCE +
-            HIGHEST_ATTRIBUTE_DROP_CHANCE +
-            WORMHOLE_DROP_CHANCE +
-            ARMOR_DROP_CHANCE;
+        } else if (dropTypeRoll < allAttributesThreshold) {
           this.upgradeDrops.push({
             id: `upgrade-${this.nextUpgradeDropId++}`,
             pos: { ...asteroid.pos },
             radius: UPGRADE_DROP_RADIUS,
             angle: 0,
-            kind:
-              dropTypeRoll < UPGRADE_IAO_CHANCE + ALL_ATTRIBUTES_DROP_CHANCE
-                ? "allAttributes"
-                : dropTypeRoll < UPGRADE_IAO_CHANCE + ALL_ATTRIBUTES_DROP_CHANCE + HIGHEST_ATTRIBUTE_DROP_CHANCE
-                  ? "highestAttribute"
-                  : dropTypeRoll < armorDropThreshold
-                    ? "armor"
-                    : "attribute",
+            kind: "allAttributes",
+          });
+        } else if (dropTypeRoll < highestAttributeThreshold) {
+          this.upgradeDrops.push({
+            id: `upgrade-${this.nextUpgradeDropId++}`,
+            pos: { ...asteroid.pos },
+            radius: UPGRADE_DROP_RADIUS,
+            angle: 0,
+            kind: "highestAttribute",
+          });
+        } else if (dropTypeRoll < wormholeThreshold) {
+          this.createWormhole(asteroid.pos);
+        } else {
+          this.upgradeDrops.push({
+            id: `upgrade-${this.nextUpgradeDropId++}`,
+            pos: { ...asteroid.pos },
+            radius: UPGRADE_DROP_RADIUS,
+            angle: 0,
+            kind: dropTypeRoll < armorThreshold ? "armor" : "attribute",
           });
         }
       }

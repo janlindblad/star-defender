@@ -100,8 +100,8 @@ blocks the damage. Use **Mute sound** in **Ship info** to silence combat effects
 Destroying an ordinary asteroid with a shot awards one asteroid point to the shooter; splitting one does not.
 An asteroid has a 20% chance to produce a special effect when destroyed. Of those effects, 5% create another IAO
 immediately at the destroyed asteroid, 20% are all-attribute boosts, 20% permanently add 5 ranks to a random
-highest-ranked eligible attribute, 20% directly create a wormhole endpoint, 20% create armor pickups, and the
-remaining 15% create rotating upgrade pickups. Armor pickups restore 10 armor; any amount exceeding the current
+highest-ranked eligible attribute, 5% directly create a wormhole endpoint, 20% create armor pickups, and the
+remaining 30% create rotating upgrade pickups. Armor pickups restore 10 armor; any amount exceeding the current
 maximum instead increases that maximum. A normal pickup lowers one random attribute rank by 1 and raises a different
 rank by 2. An all-attribute pickup grants +10 temporary ranks for 10 seconds, respecting rank caps and temporarily
 unlocking cannon patterns; collecting another while active refreshes the timer without stacking the bonus.
