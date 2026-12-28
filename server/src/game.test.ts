@@ -85,6 +85,7 @@ test("boosting transfers more momentum and damage to enemies but still cannot hu
     clearAsteroids(game);
     game.addShip("a", "A", { x: 100, y: 100, angle: 0, vx: 375 }, "red");
     game.addShip("target", "Target", { x: 280, y: 100, angle: 0 }, team);
+    game["ships"].get("target")!.armor = 0;
     game.setInput("a", { ...idle, boost });
     game.step(0.37);
     return shipOf(game, "target");
@@ -107,6 +108,7 @@ test("only a fast upgraded boost ram splits or breaks an ordinary asteroid", () 
     rock.vx = rock.vy = 0;
     game["asteroids"].push(rock);
     game.addShip("a", "A", { x: 100, y: 100, angle: 0, vx: 375 }, "red");
+    game["ships"].get("a")!.armor = 0;
     game["ships"].get("a")!.upgrades.boostSpeed = rank;
     game.setInput("a", { ...idle, boost });
     game.step(0.62);
@@ -1143,6 +1145,7 @@ test("a held laser hits instantly every tick, out to about a screen width", () =
   clearAsteroids(game);
   armed(game, "pilot", "laser", 1200, 2048);
   game.addShip("near", "Near", { x: 2100, y: 2048 }, "blue");
+  game["ships"].get("near")!.armor = 0;
   game.setInput("pilot", firing);
   game.step(1 / 30);
   const [beam] = game.beamsFor("pilot");
@@ -1164,12 +1167,26 @@ test("a held laser hits instantly every tick, out to about a screen width", () =
   assert.deepEqual(game.beamsFor("pilot"), []);
 });
 
+test("armor blocks laser damage below its threshold", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  armed(game, "pilot", "laser", 1200, 2048);
+  game.addShip("near", "Near", { x: 2100, y: 2048 }, "blue");
+  game.setInput("pilot", firing);
+  for (let i = 0; i < 30; i++) game.step(1 / 30);
+  const target = game["ships"].get("near")!;
+  assert.equal(target.hp, 75);
+  assert.equal(target.armor, MAX_ARMOR);
+  assert.equal(target.armorThreshold, ARMOR_THRESHOLD);
+});
+
 test("a laser bounces off rocks without breaking them, losing 25% per bounce, at most twice", () => {
   const game = new Game();
   clearAsteroids(game);
   armed(game, "pilot", "laser", 1500, 2048);
   addRock(game, 1700, 2048, 40);
   game.addShip("behind", "Behind", { x: 1300, y: 2048 }, "blue");
+  game["ships"].get("behind")!.armor = 0;
   game.setInput("pilot", firing);
   game.step(1 / 30);
   assert.equal(game["asteroids"].length, 1);
@@ -1200,8 +1217,10 @@ test("one steerable missile at a time explodes on impact, hurting everything nea
   for (let i = 0; i < 30; i++) game.step(1 / 30);
 
   assert.deepEqual(game.missilesFor("pilot"), []);
-  assert.equal(game["ships"].get("enemy")!.hp, 30, "45 damage: three times the shot damage");
-  assert.equal(game["ships"].get("mate")!.hp, 30, "the blast spares nobody");
+  assert.equal(game["ships"].get("enemy")!.hp, 65, "armor absorbs 35 of the 45 damage");
+  assert.equal(game["ships"].get("mate")!.hp, 65, "the blast spares nobody");
+  assert.equal(game["ships"].get("enemy")!.armor, 0);
+  assert.equal(game["ships"].get("mate")!.armor, 0);
   assert.equal(game["ships"].get("pilot")!.hp, 75, "out of reach");
   assert.ok(
     game["asteroids"].every((a) => a.id !== rockId),
