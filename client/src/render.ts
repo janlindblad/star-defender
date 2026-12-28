@@ -22,11 +22,13 @@ import {
 } from "@star-defender/shared";
 
 import { drawExplosion } from "./explosion";
-import { SHIP_SPRITE_HEIGHT, SHIP_SPRITE_WIDTH, shipSprite } from "./ship-sprite";
+import { SHIP_SPRITE_HEIGHT, SHIP_SPRITE_WIDTH, HULL_LENGTH_IN_RADII, shipSprite } from "./ship-sprite";
 import { SnapshotTimeline } from "./timeline";
 
 const MAX_SNAPSHOTS = 40;
 const GRID_STEP = 256;
+/** The plasma trail is drawn relative to the engine nozzles, which sit at the rear of the hull (half its length). */
+const ENGINE_OFFSET = (SHIP_RADIUS * HULL_LENGTH_IN_RADII) / 2 - 8;
 const STAR_CELL = 128;
 
 interface Snapshot {
@@ -358,7 +360,12 @@ export class Renderer {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(s.angle);
-    if (trailLength > 1) this.drawPlasmaTrail(trailLength);
+    if (trailLength > 1) {
+      ctx.save();
+      ctx.translate(-ENGINE_OFFSET, 0);
+      this.drawPlasmaTrail(trailLength);
+      ctx.restore();
+    }
     const sprite = shipSprite(s.team);
     if (sprite) {
       ctx.imageSmoothingQuality = "high";

@@ -3,7 +3,7 @@ import shipSvg from "../../assets/ship.svg?raw";
 import { SHIP_HULL_LENGTH, SHIP_VIEWBOX, tintShipSvg } from "./ship-svg";
 
 /** The hull is drawn this many ship radii long (the collision circle is a bit shorter than the art). */
-const HULL_LENGTH_IN_RADII = 2.4;
+export const HULL_LENGTH_IN_RADII = 2.4;
 /** Sprites are pre-rendered at this multiple of their world size so they stay sharp on hi-dpi screens. */
 const RASTER_SCALE = 4;
 
