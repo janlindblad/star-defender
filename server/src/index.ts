@@ -7,6 +7,7 @@ import {
   SERVER_PORT,
   TICK_RATE,
   isTeamColor,
+  isUpgradeAttribute,
   type ClientMessage,
   type InputState,
   type ServerMessage,
@@ -54,6 +55,12 @@ function parseMessage(data: unknown): ClientMessage | undefined {
   if (msg?.type === "join" && typeof msg.name === "string" && isTeamColor(msg.team)) {
     return { type: "join", name: msg.name, team: msg.team };
   }
+  if (msg?.type === "upgrade" && isUpgradeAttribute(msg.attribute)) {
+    return { type: "upgrade", attribute: msg.attribute };
+  }
+  if (msg?.type === "refund" && isUpgradeAttribute(msg.attribute)) {
+    return { type: "refund", attribute: msg.attribute };
+  }
   if (
     msg?.type === "input" &&
     typeof msg.thrust === "boolean" &&
@@ -80,6 +87,22 @@ wss.on("connection", (ws) => {
       send(ws, { type: "welcome", id });
       broadcastTeams();
       console.log(`${name} (${id}) joined; ${game.playerCount} online`);
+    } else if (msg.type === "upgrade" && players.has(id)) {
+      const reason = game.upgrade(id, msg.attribute);
+      send(
+        ws,
+        reason
+          ? { type: "upgrade-result", attribute: msg.attribute, success: false, reason }
+          : { type: "upgrade-result", attribute: msg.attribute, success: true },
+      );
+    } else if (msg.type === "refund" && players.has(id)) {
+      const reason = game.refund(id, msg.attribute);
+      send(
+        ws,
+        reason
+          ? { type: "refund-result", attribute: msg.attribute, success: false, reason }
+          : { type: "refund-result", attribute: msg.attribute, success: true },
+      );
     } else if (players.has(id)) {
       const input: InputState = { thrust: msg.thrust, turn: msg.turn, fire: msg.fire };
       game.setInput(id, input);
@@ -103,6 +126,8 @@ setInterval(() => {
   game.step(dt);
   for (const [id, ws] of players) {
     if (ws.readyState !== ws.OPEN) continue;
+    const player = game.progressionFor(id);
+    if (!player) continue;
     send(ws, {
       type: "state",
       tick: game.tick,
@@ -112,6 +137,7 @@ setInterval(() => {
       explosions: game.explosionsFor(id),
       shots: game.shotsFor(id),
       respawnIn: game.respawnIn(id),
+      player,
     });
   }
 }, 1000 / TICK_RATE);

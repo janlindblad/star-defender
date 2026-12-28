@@ -42,9 +42,10 @@ function hash(x: number, y: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-function hpColor(hp: number): string {
-  if (hp >= 25) return "#4f8";
-  if (hp > 10) return "#fd3";
+function hpColor(hp: number, maxHp: number): string {
+  const fraction = hp / maxHp;
+  if (fraction >= 0.25) return "#4f8";
+  if (fraction > 0.1) return "#fd3";
   return "#f44";
 }
 
@@ -67,9 +68,10 @@ function interpolate(a: ShipState, b: ShipState, t: number): ShipState {
     team: b.team,
     hp: b.hp,
     pos: interpolatePosition(a.pos, b.pos, t),
-    velocity: {
-      x: a.velocity.x + (b.velocity.x - a.velocity.x) * t,
-      y: a.velocity.y + (b.velocity.y - a.velocity.y) * t,
+    maxHp: b.maxHp,
+    pos: {
+      x: wrap(a.pos.x + wrapDelta(b.pos.x - a.pos.x, WORLD_WIDTH) * t, WORLD_WIDTH),
+      y: wrap(a.pos.y + wrapDelta(b.pos.y - a.pos.y, WORLD_HEIGHT) * t, WORLD_HEIGHT),
     },
     angle: lerpAngle(a.angle, b.angle, t),
   };
@@ -383,8 +385,8 @@ export class Renderer {
     const barY = y - SHIP_RADIUS - 15;
     ctx.fillStyle = "rgba(0,0,0,0.6)";
     ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
-    ctx.fillStyle = hpColor(s.hp);
-    ctx.fillRect(barX, barY, (barW * s.hp) / MAX_HP, barH);
+    ctx.fillStyle = hpColor(s.hp, s.maxHp);
+    ctx.fillRect(barX, barY, (barW * s.hp) / s.maxHp, barH);
   }
 
   private drawAsteroid(asteroid: AsteroidState, camX: number, camY: number): void {
@@ -469,7 +471,7 @@ export class Renderer {
     ctx.fillText(`x ${Math.round(me.pos.x)}  y ${Math.round(me.pos.y)}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 22);
     ctx.fillText(`${Math.round(this.fps)} fps`, -VIEW_SIZE / 2 + 160, -VIEW_SIZE / 2 + 22);
     ctx.fillText(`ships in view ${this.playerCount}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 42);
-    ctx.fillText(`hp ${me.hp}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 62);
+    ctx.fillText(`hp ${me.hp} / ${me.maxHp}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 62);
     if (this.debug) {
       ctx.fillText(
         `delay ${Math.round(this.timeline.delayMs)} ms  jitter ${Math.round(this.timeline.jitterMs)} ms`,

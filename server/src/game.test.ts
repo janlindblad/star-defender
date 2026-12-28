@@ -189,7 +189,7 @@ test("teammates join at non-overlapping positions inside their own shield, waiti
       assert.equal(game.respawnIn(id), 0);
       game.removeShip("0");
       game.step(1 / 30);
-      assert.equal(shipOf(game, id).hp, 100);
+      assert.equal(shipOf(game, id).hp, 75);
       assert.deepEqual(shipOf(game, id).pos, spawned[0]);
       return;
     }
@@ -199,6 +199,99 @@ test("teammates join at non-overlapping positions inside their own shield, waiti
     spawned.push(pos);
   }
   assert.fail("expected the shield to run out of spawn spots");
+});
+
+test("players start at rank five and spend skillpoints on uncapped upgrades in their own base", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("pilot", "Pilot", {}, "red");
+
+  assert.deepEqual(game.progressionFor("pilot"), {
+    skillPoints: 6,
+    upgrades: { hull: 5, engine: 5, handling: 5, speed: 5 },
+    inBase: true,
+  });
+  const ship = game["ships"].get("pilot")!;
+  assert.equal(ship.maxHp, 75);
+  assert.equal(ship.hp, 75);
+  for (let rank = 0; rank < 6; rank++) assert.equal(game.upgrade("pilot", "hull"), undefined);
+  assert.equal(ship.maxHp, 105);
+  assert.equal(ship.hp, 105);
+  assert.equal(game.progressionFor("pilot")?.skillPoints, 0);
+  assert.equal(game.progressionFor("pilot")?.upgrades.hull, 11);
+  assert.equal(game.upgrade("pilot", "hull"), "no-points");
+});
+
+test("players cannot use the upgrade menu outside their own base", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("pilot", "Pilot", {}, "red");
+  const ship = game["ships"].get("pilot")!;
+  ship.x = redBase.x + TEAM_BASE_RADIUS;
+
+  assert.equal(game.progressionFor("pilot")?.inBase, false);
+  assert.equal(game.upgrade("pilot", "engine"), "outside-base");
+  assert.equal(game.refund("pilot", "hull"), "outside-base");
+  assert.equal(game.progressionFor("pilot")?.skillPoints, 6);
+});
+
+test("players refund one rank for one skillpoint while inside their own base", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("pilot", "Pilot", {}, "red");
+
+  const ship = game["ships"].get("pilot")!;
+  assert.equal(game.refund("pilot", "hull"), undefined);
+  assert.equal(ship.maxHp, 70);
+  assert.equal(ship.hp, 70);
+  for (let rank = 0; rank < 4; rank++) assert.equal(game.refund("pilot", "hull"), undefined);
+  assert.equal(game.progressionFor("pilot")?.upgrades.hull, 0);
+  assert.equal(ship.maxHp, 50);
+  assert.equal(game.refund("pilot", "hull"), "no-rank");
+  assert.equal(game.progressionFor("pilot")?.skillPoints, 11);
+
+  assert.equal(game.upgrade("pilot", "hull"), undefined);
+  assert.equal(game.refund("pilot", "hull"), undefined);
+  assert.equal(ship.maxHp, 50);
+  assert.equal(ship.hp, 50);
+  assert.equal(game.refund("pilot", "hull"), "no-rank");
+});
+
+test("engine, handling, and top-speed ranks affect ship movement", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("pilot", "Pilot", { angle: 0 }, "red");
+  let ship = game["ships"].get("pilot")!;
+
+  game.setInput("pilot", { thrust: true, turn: 1, fire: false });
+  game.step(1 / 120);
+  const dt = 1 / 120;
+  assert.ok(Math.abs(ship.vx - 300 * dt * Math.cos(2.625 * dt) * (1 - 0.4 * dt)) < 1e-9);
+  assert.ok(Math.abs(ship.angle - 2.625 * dt) < 1e-9);
+
+  game.setInput("pilot", { thrust: false, turn: 0, fire: false });
+  ship.vx = 700;
+  ship.vy = 0;
+  game.step(dt);
+  assert.ok(Math.abs(Math.hypot(ship.vx, ship.vy) - 375) < 1e-9);
+
+  assert.equal(game.upgrade("pilot", "engine"), undefined);
+  assert.equal(game.upgrade("pilot", "handling"), undefined);
+  assert.equal(game.upgrade("pilot", "speed"), undefined);
+
+  ship.vx = 0;
+  ship.vy = 0;
+  ship.angle = 0;
+  game.setInput("pilot", { thrust: true, turn: 1, fire: false });
+  game.step(1 / 120);
+  assert.ok(Math.abs(ship.vx - 320 * dt * Math.cos(2.8 * dt) * (1 - 0.4 * dt)) < 1e-9);
+  assert.ok(Math.abs(ship.angle - 2.8 * dt) < 1e-9);
+
+  game.setInput("pilot", { thrust: false, turn: 0, fire: false });
+  ship.vx = 700;
+  ship.vy = 0;
+  game.step(dt);
+  assert.ok(Math.abs(Math.hypot(ship.vx, ship.vy) - 400) < 1e-9);
 });
 
 test("enemy ships reflect elastically while teammates can cross the shield both ways", () => {
@@ -216,7 +309,7 @@ test("enemy ships reflect elastically while teammates can cross the shield both 
   assert.ok(Math.abs(enemy.vx - 300 * drag) < 1e-9);
   assert.ok(Math.abs(enemy.vy - 100 * drag) < 1e-9);
   assert.ok(Math.hypot(enemy.x - redBase.x, enemy.y - redBase.y) >= reach);
-  assert.equal(enemy.hp, 100);
+  assert.equal(enemy.hp, 75);
   assert.ok(shipOf(game, "entering").pos.x > redBase.x - reach);
   assert.ok(shipOf(game, "leaving").pos.y > redBase.y + TEAM_BASE_RADIUS);
 });
@@ -327,7 +420,7 @@ test("ramming with the nose hurts the rammer less than the rear-ended ship, and 
   game.step(1 / 30);
   const a = hpOf(game, "a")!;
   const b = hpOf(game, "b")!;
-  assert.ok(a < 100 && b < a, `expected 0 < nose damage < rear damage, got a=${a} b=${b}`);
+  assert.ok(a < 75 && b < a, `expected 0 < nose damage < rear damage, got a=${a} b=${b}`);
   const ships = (game as any).ships;
   const momentum = ships.get("a").vx + ships.get("b").vx;
   assert.ok(Math.abs(momentum - 200) < 10, `momentum ${momentum}`);
@@ -358,7 +451,7 @@ test("a destroyed ship is hidden from others and respawns with full hp after a d
   assert.equal(hpOf(game, "b", "a"), undefined);
   game.addShip("teammate", "Teammate", {}, "red");
   for (let i = 0; i < 30 * 3 + 2; i++) game.step(1 / 30);
-  assert.equal(hpOf(game, "b"), 100);
+  assert.equal(hpOf(game, "b"), 75);
   assert.equal(game.respawnIn("b"), undefined);
   assert.equal(shipOf(game, "b").team, "red");
   const { pos } = shipOf(game, "b");
@@ -374,7 +467,7 @@ test("teammates bounce without damaging each other and their colors are visible"
   game.addShip("b", "B", { x: 500 + 2 * SHIP_RADIUS + 1, y: 500, angle: 0 }, "blue");
   game.step(1 / 30);
   const ships = game.snapshotFor("a");
-  assert.deepEqual(ships.map((ship) => [ship.team, ship.hp]), [["blue", 100], ["blue", 100]]);
+  assert.deepEqual(ships.map((ship) => [ship.team, ship.hp]), [["blue", 75], ["blue", 75]]);
   assert.ok((game as any).ships.get("b").vx > 0, "teammates still collide");
 });
 
@@ -529,7 +622,7 @@ test("a ship is pushed out, rebounds, and takes impact damage from an asteroid",
 
   assert.ok(wrapDelta(ship.x - asteroid.pos.x, WORLD_WIDTH) <= -(asteroid.radius + SHIP_RADIUS));
   assert.ok(ship.vx < 0, "ship should rebound away from the asteroid");
-  assert.ok(ship.hp < 100, "ship should take damage from the impact");
+  assert.ok(ship.hp < 75, "ship should take damage from the impact");
 });
 
 test("a destroyed ship explodes for everyone nearby, for a few seconds, without affecting anything else", () => {

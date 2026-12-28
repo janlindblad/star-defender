@@ -28,6 +28,11 @@ Open several browser tabs to see multiple players in the same world.
 Players who choose the same color are teammates: their ships still collide, but do not damage one another.
 The eight color-coded team bases sit at equal intervals around a ring. Players join and respawn in separate,
 unoccupied spots inside their own base. If all spawn spots are blocked, they wait for one to open.
+Inside your own base, press **B** or use the **Upgrade** button to spend your six starting skillpoints.
+Players start at rank 5 in each attribute. Hull, engine thrust, handling, and top speed each increase by
+10% of their halved base value per point, with no rank limit. The base values are half their previous values.
+Use **Refund 1 point** to remove one rank from an attribute and return that skillpoint while in the base.
+Skillpoints are not earned during play yet.
 Only teammates can pass through the indestructible shield; other ships and asteroids bounce off without losing speed to the shield.
 To change colors, use **Return to lobby** and launch again. The server status page at
 `http://localhost:8080/` can create and copy a join link for any team; a `?team=blue`
