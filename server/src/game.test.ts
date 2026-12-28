@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  EXPLOSION_DURATION_MS,
   SHIP_RADIUS,
   TEAM_BASES,
   TEAM_BASE_RADIUS,
@@ -365,4 +366,35 @@ test("a ship is pushed out, rebounds, and takes impact damage from an asteroid",
   assert.ok(wrapDelta(ship.x - asteroid.pos.x, WORLD_WIDTH) <= -(asteroid.radius + SHIP_RADIUS));
   assert.ok(ship.vx < 0, "ship should rebound away from the asteroid");
   assert.ok(ship.hp < 100, "ship should take damage from the impact");
+});
+
+test("a destroyed ship explodes for everyone nearby, for a few seconds, without affecting anything else", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("rammer", "Rammer", { x: 500, y: 500, angle: 0, vx: 300 }, "blue");
+  game.addShip("victim", "Victim", { x: 500 + 2 * SHIP_RADIUS + 1, y: 500, angle: 0 }, "red");
+  game.addShip("bystander", "Bystander", { x: 600, y: 750, angle: 0 }, "green");
+  game.addShip("faraway", "Faraway", { x: 3000, y: 3000, angle: 0 }, "pink");
+  (game as any).ships.get("victim").hp = 1;
+  const bystander = (game as any).ships.get("bystander");
+  const before = { x: bystander.x, y: bystander.y, vx: bystander.vx, vy: bystander.vy };
+
+  game.step(1 / 30);
+
+  const seen = game.explosionsFor("bystander");
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].team, "red");
+  assert.ok(seen[0].age >= 0 && seen[0].age < 100);
+  assert.ok(Math.hypot(seen[0].pos.x - 500 - 2 * SHIP_RADIUS, seen[0].pos.y - 500) < SHIP_RADIUS * 2);
+  assert.equal(game.explosionsFor("victim").length, 1, "the destroyed player sees it too");
+  assert.equal(game.explosionsFor("faraway").length, 0, "players far away are not told");
+
+  for (let i = 0; i < (EXPLOSION_DURATION_MS / 1000) * 30 - 2; i++) game.step(1 / 30);
+  assert.equal(game.explosionsFor("bystander").length, 1, "still running just before the end");
+  assert.ok(game.explosionsFor("bystander")[0].age > EXPLOSION_DURATION_MS - 200);
+  for (let i = 0; i < 10; i++) game.step(1 / 30);
+  assert.equal(game.explosionsFor("bystander").length, 0, "gone once the duration has passed");
+
+  assert.deepEqual({ x: bystander.x, y: bystander.y, vx: bystander.vx, vy: bystander.vy }, before);
+  assert.equal(bystander.hp, 100);
 });

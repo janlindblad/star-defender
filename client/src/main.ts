@@ -141,7 +141,8 @@ form.addEventListener("submit", (e) => {
     } else if (msg.type === "state") {
       renderer.playerCount = msg.ships.length;
       renderer.respawnIn = msg.respawnIn;
-      renderer.pushSnapshot(msg.ships, msg.asteroids, msg.time);
+      // A server that predates explosions omits the field.
+      renderer.pushSnapshot(msg.ships, msg.asteroids, msg.explosions ?? [], msg.time);
     }
   });
   socket.addEventListener("close", () => {

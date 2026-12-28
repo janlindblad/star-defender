@@ -1,4 +1,6 @@
 import {
+  EXPLOSION_DURATION_MS,
+  EXPLOSION_REACH,
   MAX_HP,
   DEFAULT_TEAM,
   SHIP_RADIUS,
@@ -7,8 +9,10 @@ import {
   VIEW_SIZE,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  explosionCenter,
   wrapDelta,
   type AsteroidState,
+  type ExplosionState,
   type InputState,
   type ShipState,
   type TeamColor,
@@ -73,6 +77,11 @@ export class Game {
   tick = 0;
   private ships = new Map<string, Ship>();
   private asteroids: Asteroid[];
+  /** Simulated time in ms; explosions are aged against it. */
+  private clockMs = 0;
+  private nextExplosionId = 1;
+  /** Ship explosions in progress. A visual effect only: nothing in the simulation reads these. */
+  private explosions: (Omit<ExplosionState, "age"> & { startedMs: number })[] = [];
 
   constructor() {
     const averageCount = (WORLD_WIDTH * WORLD_HEIGHT) / ASTEROID_AREA_PER_OBJECT;
@@ -153,6 +162,8 @@ export class Game {
 
   step(dt: number): void {
     this.tick++;
+    this.clockMs += dt * 1000;
+    this.explosions = this.explosions.filter((e) => this.clockMs - e.startedMs < EXPLOSION_DURATION_MS);
     const substeps = Math.max(1, Math.ceil(dt / MAX_SUBSTEP));
     const h = dt / substeps;
     for (let i = 0; i < substeps; i++) {
@@ -311,6 +322,14 @@ export class Game {
   private damage(ship: Ship, theta: number, impactSpeed: number): void {
     ship.hp -= impactDamage(theta, impactSpeed);
     if (ship.hp <= 0) {
+      this.explosions.push({
+        id: this.nextExplosionId++,
+        pos: { x: ship.x, y: ship.y },
+        vx: ship.vx,
+        vy: ship.vy,
+        team: ship.team,
+        startedMs: this.clockMs,
+      });
       ship.hp = 0;
       ship.respawnTimer = RESPAWN_DELAY;
       ship.vx = 0;
@@ -384,6 +403,24 @@ export class Game {
         angle,
         indomitable,
       }));
+  }
+  /** Explosions in progress whose blast is within the viewer's (wrapped) viewport plus a margin. */
+  explosionsFor(viewerId: string): ExplosionState[] {
+    const viewer = this.ships.get(viewerId);
+    if (!viewer) return [];
+    const half = VIEW_SIZE / 2 + INTEREST_MARGIN + EXPLOSION_REACH;
+    const result: ExplosionState[] = [];
+    for (const e of this.explosions) {
+      const age = this.clockMs - e.startedMs;
+      const center = explosionCenter(e.pos, e.vx, e.vy, age);
+      if (
+        Math.abs(wrapDelta(center.x - viewer.x, WORLD_WIDTH)) <= half &&
+        Math.abs(wrapDelta(center.y - viewer.y, WORLD_HEIGHT)) <= half
+      ) {
+        result.push({ id: e.id, pos: { ...e.pos }, vx: e.vx, vy: e.vy, team: e.team, age });
+      }
+    }
+    return result;
   }
 }
 

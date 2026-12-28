@@ -26,6 +26,20 @@ export interface AsteroidState {
   indomitable: boolean;
 }
 
+/** A ship explosion in progress; a visual effect only, it never affects other objects. */
+export interface ExplosionState {
+  /** Unique per explosion; also seeds the randomized look of the effect. */
+  id: number;
+  /** Where the ship was destroyed. */
+  pos: Vec2;
+  /** The ship's velocity when destroyed; the blast drifts along with it. */
+  vx: number;
+  vy: number;
+  team: TeamColor;
+  /** Milliseconds since the ship was destroyed. */
+  age: number;
+}
+
 export interface InputState {
   thrust: boolean;
   turn: -1 | 0 | 1;
@@ -48,6 +62,8 @@ export type ServerMessage =
       time: number;
       ships: ShipState[];
       asteroids: AsteroidState[];
+      /** Ship explosions in progress near the receiving player. */
+      explosions: ExplosionState[];
       /** Whole seconds until eligible to spawn; 0 means waiting for a clear spot. */
       respawnIn?: number;
     };

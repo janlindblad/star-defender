@@ -1,4 +1,6 @@
 import {
+  EXPLOSION_DURATION_MS,
+  EXPLOSION_REACH,
   MAX_HP,
   SHIP_RADIUS,
   TEAM_BASE_RADIUS,
@@ -7,12 +9,15 @@ import {
   VIEW_SIZE,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  explosionCenter,
   wrap,
   wrapDelta,
   type AsteroidState,
+  type ExplosionState,
   type ShipState,
 } from "@star-defender/shared";
 
+import { drawExplosion } from "./explosion";
 import { SHIP_SPRITE_HEIGHT, SHIP_SPRITE_WIDTH, shipSprite } from "./ship-sprite";
 import { SnapshotTimeline } from "./timeline";
 
@@ -77,6 +82,8 @@ function asteroidSeed(id: string): number {
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private snapshots: Snapshot[] = [];
+  /** Explosions seen so far, with their start on the smoothed timeline (ms). */
+  private explosions = new Map<number, ExplosionState & { start: number }>();
   /** Remote state is rendered slightly in the past, by an automatically adapting delay. */
   private timeline = new SnapshotTimeline();
   /** Show timing diagnostics in the HUD (`?debug` in the URL). */
@@ -96,35 +103,43 @@ export class Renderer {
   pushSnapshot(
     ships: ShipState[],
     asteroids: AsteroidState[],
+    explosions: ExplosionState[],
     serverTime: number,
     arrival = performance.now(),
   ): void {
+    const time = this.timeline.stamp(serverTime, arrival);
     this.snapshots.push({
-      time: this.timeline.stamp(serverTime, arrival),
+      time,
       ships: new Map(ships.map((s) => [s.id, s])),
       asteroids: new Map(asteroids.map((asteroid) => [asteroid.id, asteroid])),
     });
     if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
+    // An explosion is reported on every update while it lasts; remember when it started, on the smoothed timeline.
+    for (const e of explosions) {
+      if (!this.explosions.has(e.id)) this.explosions.set(e.id, { ...e, start: time - e.age });
+    }
   }
 
   reset(): void {
     this.snapshots = [];
+    this.explosions.clear();
     this.timeline.reset();
   }
 
-  private sample(now: number): { ships: ShipState[]; asteroids: AsteroidState[] } {
+  private sample(now: number): { ships: ShipState[]; asteroids: AsteroidState[]; time: number } {
     const snaps = this.snapshots;
-    if (snaps.length === 0) return { ships: [], asteroids: [] };
+    if (snaps.length === 0) return { ships: [], asteroids: [], time: 0 };
     const t = this.timeline.renderTime(now);
     let i = snaps.length - 1;
     while (i > 0 && snaps[i].time > t) i--;
     const a = snaps[i];
     const b = snaps[i + 1];
     if (!b || t <= a.time) {
-      return { ships: [...a.ships.values()], asteroids: [...a.asteroids.values()] };
+      return { ships: [...a.ships.values()], asteroids: [...a.asteroids.values()], time: t };
     }
     const alpha = Math.min(1, (t - a.time) / (b.time - a.time));
     return {
+      time: t,
       ships: [...b.ships.values()].map((s) => {
         const prev = a.ships.get(s.id);
         // Don't interpolate across a death/respawn teleport.
@@ -162,7 +177,7 @@ export class Renderer {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const { ships, asteroids } = this.sample(now);
+    const { ships, asteroids, time } = this.sample(now);
     const me = ships.find((s) => s.id === myId);
     if (!me) return;
 
@@ -184,7 +199,25 @@ export class Renderer {
     }
     for (const asteroid of asteroids) this.drawAsteroid(asteroid, cam.x, cam.y);
     for (const s of ships) this.drawShip(s, cam.x, cam.y);
+    this.drawExplosions(time, cam.x, cam.y);
     this.drawHud(me);
+  }
+
+  private drawExplosions(time: number, camX: number, camY: number): void {
+    for (const [id, e] of this.explosions) {
+      const age = time - e.start;
+      if (age >= EXPLOSION_DURATION_MS) {
+        this.explosions.delete(id);
+        continue;
+      }
+      if (age < 0) continue; // not reached yet on the delayed timeline
+      const center = explosionCenter(e.pos, e.vx, e.vy, age);
+      const x = wrapDelta(center.x - camX, WORLD_WIDTH);
+      const y = wrapDelta(center.y - camY, WORLD_HEIGHT);
+      const reach = VIEW_SIZE / 2 + EXPLOSION_REACH;
+      if (Math.abs(x) > reach || Math.abs(y) > reach) continue;
+      drawExplosion(this.ctx, id, e.team, age, x, y);
+    }
   }
 
   private drawDebugLineToIao(iao: AsteroidState, camX: number, camY: number): void {
@@ -367,11 +400,11 @@ export class Renderer {
       if (countdown > 0) {
         ctx.fillStyle = "#f66";
         ctx.font = "bold 36px system-ui, sans-serif";
-        ctx.fillText("Destroyed", 0, -10);
+        ctx.fillText("Destroyed", 0, 200);
       }
       ctx.fillStyle = "#fff";
       ctx.font = "18px system-ui, sans-serif";
-      ctx.fillText(countdown > 0 ? `Respawning in ${countdown} s` : "Waiting for a clear spawn at your base", 0, 24);
+      ctx.fillText(countdown > 0 ? `Respawning in ${countdown} s` : "Waiting for a clear spawn at your base", 0, 234);
     }
   }
 }

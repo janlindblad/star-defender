@@ -49,3 +49,6 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   live in [`shared/src/world.ts`](./shared/src/world.ts).
 - Ships are drawn from [`assets/ship.svg`](./assets/ship.svg), tinted per team color, and collide as circles of
   `SHIP_RADIUS` (32). [`assets/ship-concepts.svg`](./assets/ship-concepts.svg) is the original design sheet.
+- A destroyed ship explodes for 3 s (flash, fireball, shockwave, sparks, fragments, smoke). The server reports each
+  running explosion to nearby players with its age; it is purely visual and never affects ships or asteroids.
+  See [`client/src/explosion.ts`](./client/src/explosion.ts).
