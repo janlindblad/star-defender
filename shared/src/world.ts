@@ -7,6 +7,7 @@ export const TEAM_BASE_RADIUS = 256;
 
 /** Ships collide as equal-mass circles of this radius; the client draws the ship sprite to match. */
 export const SHIP_RADIUS = 32;
+export const SHOT_RADIUS = 4;
 const BASE_RING_RADIUS = 1250;
 const teams = Object.keys(TEAM_COLORS).filter(isTeamColor);
 

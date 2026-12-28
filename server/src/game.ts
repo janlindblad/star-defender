@@ -4,21 +4,24 @@ import {
   MAX_HP,
   DEFAULT_TEAM,
   SHIP_RADIUS,
+  SHOT_RADIUS,
   TEAM_BASE_RADIUS,
   TEAM_BASES,
   VIEW_SIZE,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   explosionCenter,
+  wrap,
   wrapDelta,
   type AsteroidState,
   type ExplosionState,
   type InputState,
   type ShipState,
+  type ShotState,
   type TeamColor,
   type Vec2,
 } from "@star-defender/shared";
-import { impactDamage, moveAgainstBases } from "./collision";
+import { circleHitTime, impactDamage, moveAgainstBases } from "./collision";
 
 const TURN_RATE = 3.5; // rad/s
 const THRUST = 400; // units/s^2
@@ -27,6 +30,18 @@ const MAX_SPEED = 500; // units/s
 const ASTEROID_AREA_PER_OBJECT = 300 * 300;
 const ASTEROID_COUNT_VARIATION = 0.2;
 const ASTEROID_MAX_SPEED = 24;
+const ASTEROID_MAX_RADIUS = 70;
+const MIN_FRAGMENT_RADIUS = 25;
+const STATIONARY_SPLIT_SPEED = 12;
+const ASTEROID_SPAWN_POINTS: Vec2[] = [];
+for (let y = 128; y < WORLD_HEIGHT; y += 256) {
+  for (let x = y % 512 === 128 ? 128 : 0; x < WORLD_WIDTH; x += 256) {
+    const pos = { x, y };
+    if (TEAM_BASES.every((base) => distanceFrom(pos, base) >= TEAM_BASE_RADIUS + ASTEROID_MAX_RADIUS + 96)) {
+      ASTEROID_SPAWN_POINTS.push(pos);
+    }
+  }
+}
 const IAO_SPEED = 180;
 const ASTEROID_RESTITUTION = 1;
 const IAO_RESTITUTION = 0.2;
@@ -35,6 +50,11 @@ const INTEREST_MARGIN = 150;
 
 const RESTITUTION = 0.8;
 const RESPAWN_DELAY = 3; // s
+const SHOT_SPEED = 650; // units/s
+const SHOT_INTERVAL = 1; // s
+const SHOT_LIFETIME = 3; // s
+const SHOT_DAMAGE = 20;
+const TIME_EPSILON = 1e-9;
 /** Spawn slots inside a team base are spaced so ships leave a hull-sized gap between them. */
 const SPAWN_SPACING = SHIP_RADIUS * 3 + 4;
 const SPAWN_LIMIT = (TEAM_BASE_RADIUS - SHIP_RADIUS) / SPAWN_SPACING;
@@ -62,13 +82,23 @@ interface Ship {
   hp: number;
   /** Seconds until respawn while destroyed (hp is 0), otherwise 0. */
   respawnTimer: number;
+  shotCooldown: number;
   input: InputState;
 }
 
 interface Asteroid extends AsteroidState {
+  origin: { radius: number };
   vx: number;
   vy: number;
   rotationSpeed: number;
+}
+
+interface Shot extends ShotState {
+  ownerId: string;
+  team: TeamColor;
+  vx: number;
+  vy: number;
+  remaining: number;
 }
 
 const NO_INPUT: InputState = { thrust: false, turn: 0, fire: false };
@@ -82,6 +112,10 @@ export class Game {
   private nextExplosionId = 1;
   /** Ship explosions in progress. A visual effect only: nothing in the simulation reads these. */
   private explosions: (Omit<ExplosionState, "age"> & { startedMs: number })[] = [];
+  private shots: Shot[] = [];
+  private pendingAsteroids = new Set<Asteroid["origin"]>();
+  private nextAsteroidId = 1;
+  private nextShotId = 1;
 
   constructor() {
     const averageCount = (WORLD_WIDTH * WORLD_HEIGHT) / ASTEROID_AREA_PER_OBJECT;
@@ -90,23 +124,12 @@ export class Game {
     );
     this.asteroids = Array.from({ length: count }, (_, i) => {
       const indomitable = i === 0;
-      const speed = indomitable ? IAO_SPEED : Math.random() < 0.5 ? 0 : Math.random() * ASTEROID_MAX_SPEED;
-      const direction = Math.random() * Math.PI * 2;
-      const radius = 28 + Math.random() * 42;
+      const radius = 28 + Math.random() * (ASTEROID_MAX_RADIUS - 28);
       let pos: Vec2;
       do {
         pos = { x: Math.random() * WORLD_WIDTH, y: Math.random() * WORLD_HEIGHT };
       } while (TEAM_BASES.some((base) => distanceFrom(pos, base) < TEAM_BASE_RADIUS + radius));
-      return {
-        id: indomitable ? "iao" : `asteroid-${i}`,
-        pos,
-        radius,
-        angle: Math.random() * Math.PI * 2,
-        indomitable,
-        vx: Math.cos(direction) * speed,
-        vy: Math.sin(direction) * speed,
-        rotationSpeed: (Math.random() < 0.5 ? -1 : 1) * (0.15 + Math.random() * 0.6),
-      };
+      return this.createAsteroid({ radius }, pos, indomitable);
     });
   }
 
@@ -138,6 +161,7 @@ export class Game {
       angle: spawn.angle ?? Math.random() * Math.PI * 2,
       hp: MAX_HP,
       respawnTimer: 0,
+      shotCooldown: 0,
       input: NO_INPUT,
     };
     if (spawn.x !== undefined && spawn.y !== undefined) {
@@ -177,12 +201,124 @@ export class Game {
       this.collideAsteroids();
       this.move(h);
       this.collide();
+      this.moveShots(h);
     }
+    this.respawnAsteroids();
     for (const s of this.ships.values()) {
       if (s.hp > 0) continue;
       s.respawnTimer = Math.max(0, s.respawnTimer - dt);
       if (s.respawnTimer === 0) this.trySpawn(s);
     }
+  }
+
+  private createAsteroid(origin: Asteroid["origin"], pos: Vec2, indomitable = false): Asteroid {
+    const speed = indomitable ? IAO_SPEED : Math.random() < 0.5 ? 0 : Math.random() * ASTEROID_MAX_SPEED;
+    const direction = Math.random() * Math.PI * 2;
+    return {
+      id: indomitable ? "iao" : `asteroid-${this.nextAsteroidId++}`,
+      origin,
+      pos: { ...pos },
+      radius: origin.radius,
+      angle: Math.random() * Math.PI * 2,
+      indomitable,
+      vx: Math.cos(direction) * speed,
+      vy: Math.sin(direction) * speed,
+      rotationSpeed: (Math.random() < 0.5 ? -1 : 1) * (0.15 + Math.random() * 0.6),
+    };
+  }
+
+  private hitAsteroid(index: number, shot: Shot): void {
+    const asteroid = this.asteroids[index];
+    if (asteroid.indomitable) return;
+    const radius = asteroid.radius * Math.SQRT1_2;
+    if (radius < MIN_FRAGMENT_RADIUS) {
+      this.asteroids.splice(index, 1);
+      if (!this.asteroids.some((other) => other.origin === asteroid.origin)) {
+        this.pendingAsteroids.add(asteroid.origin);
+      }
+      return;
+    }
+
+    // Split 45 degrees to either side of the original heading at the original speed.
+    // A stationary rock uses the incoming shot's heading and gets a small kick.
+    const speed = Math.hypot(asteroid.vx, asteroid.vy);
+    const direction = speed ? Math.atan2(asteroid.vy, asteroid.vx) : Math.atan2(shot.vy, shot.vx);
+    const sidewaysX = -Math.sin(direction);
+    const sidewaysY = Math.cos(direction);
+    const fragments = [-1, 1].map((side): Asteroid => {
+      const heading = direction + side * Math.PI / 4;
+      const fragment = {
+        ...asteroid,
+        id: `asteroid-${this.nextAsteroidId++}`,
+        radius,
+        pos: { ...asteroid.pos },
+        vx: Math.cos(heading) * (speed || STATIONARY_SPLIT_SPEED),
+        vy: Math.sin(heading) * (speed || STATIONARY_SPLIT_SPEED),
+      };
+      moveAgainstBases(fragment.pos, fragment, radius, sidewaysX * side * radius, sidewaysY * side * radius);
+      return fragment;
+    });
+    this.asteroids.splice(index, 1, ...fragments);
+  }
+
+  private respawnAsteroids(): void {
+    if (this.pendingAsteroids.size === 0) return;
+    const liveShips = [...this.ships.values()].filter((s) => s.hp > 0);
+    for (const origin of this.pendingAsteroids) {
+      const start = Math.floor(Math.random() * ASTEROID_SPAWN_POINTS.length);
+      for (let i = 0; i < ASTEROID_SPAWN_POINTS.length; i++) {
+        const pos = ASTEROID_SPAWN_POINTS[(start + i) % ASTEROID_SPAWN_POINTS.length];
+        if (this.asteroids.some((a) => distanceFrom(pos, a.pos) < origin.radius + a.radius)) continue;
+        if (liveShips.some((s) => distanceFrom(pos, s) < origin.radius + SHIP_RADIUS)) continue;
+        this.asteroids.push(this.createAsteroid(origin, pos));
+        this.pendingAsteroids.delete(origin);
+        break;
+      }
+    }
+  }
+
+  private moveShots(dt: number): void {
+    this.shots = this.shots.filter((shot) => {
+      const travel = Math.min(dt, shot.remaining);
+      const dx = shot.vx * travel;
+      const dy = shot.vy * travel;
+      let hitTime = Infinity;
+      let asteroidIndex = -1;
+      let target: Ship | undefined;
+      for (const base of TEAM_BASES) {
+        if (base.team !== shot.team) {
+          hitTime = Math.min(hitTime, circleHitTime(shot.pos, dx, dy, base, TEAM_BASE_RADIUS + SHOT_RADIUS));
+        }
+      }
+      for (let i = 0; i < this.asteroids.length; i++) {
+        const a = this.asteroids[i];
+        const time = circleHitTime(shot.pos, dx, dy, a.pos, a.radius + SHOT_RADIUS);
+        if (time < hitTime) {
+          hitTime = time;
+          asteroidIndex = i;
+        }
+      }
+      for (const s of this.ships.values()) {
+        if (s.hp <= 0 || s.id === shot.ownerId) continue;
+        const time = circleHitTime(shot.pos, dx, dy, s, SHIP_RADIUS + SHOT_RADIUS);
+        if (time < hitTime) {
+          hitTime = time;
+          target = s;
+        }
+      }
+      if (hitTime !== Infinity) {
+        if (target) {
+          if (target.team !== shot.team) this.damage(target, SHOT_DAMAGE);
+        } else if (asteroidIndex >= 0) {
+          this.hitAsteroid(asteroidIndex, shot);
+        }
+        return false;
+      }
+      shot.pos.x = wrap(shot.pos.x + dx, WORLD_WIDTH);
+      shot.pos.y = wrap(shot.pos.y + dy, WORLD_HEIGHT);
+      shot.remaining -= travel;
+      return shot.remaining > TIME_EPSILON;
+    });
   }
 
   private moveAsteroids(dt: number): void {
@@ -233,8 +369,28 @@ export class Game {
 
   private move(dt: number): void {
     for (const s of this.ships.values()) {
+      if (s.hp > 0) {
+        s.angle += s.input.turn * TURN_RATE * dt;
+        if (s.input.fire && s.shotCooldown <= TIME_EPSILON) {
+          const nx = Math.cos(s.angle);
+          const ny = Math.sin(s.angle);
+          this.shots.push({
+            id: `shot-${this.nextShotId++}`,
+            ownerId: s.id,
+            team: s.team,
+            pos: {
+              x: wrap(s.x + nx * SHIP_RADIUS, WORLD_WIDTH),
+              y: wrap(s.y + ny * SHIP_RADIUS, WORLD_HEIGHT),
+            },
+            vx: nx * SHOT_SPEED,
+            vy: ny * SHOT_SPEED,
+            remaining: SHOT_LIFETIME,
+          });
+          s.shotCooldown = SHOT_INTERVAL;
+        }
+      }
+      s.shotCooldown = Math.max(0, s.shotCooldown - dt);
       if (s.hp <= 0) continue;
-      s.angle += s.input.turn * TURN_RATE * dt;
       if (s.input.thrust) {
         s.vx += Math.cos(s.angle) * THRUST * dt;
         s.vy += Math.sin(s.angle) * THRUST * dt;
@@ -276,7 +432,7 @@ export class Game {
         const impulse = -(1 + restitution) * closingSpeed;
         ship.vx += impulse * dx;
         ship.vy += impulse * dy;
-        this.damage(ship, contactAngle(ship, -dx, -dy), -closingSpeed);
+        this.damage(ship, impactDamage(contactAngle(ship, -dx, -dy), -closingSpeed));
       }
       const push = minDistance - distance;
       moveAgainstBases(ship, ship, SHIP_RADIUS, dx * push, dy * push, ship.team);
@@ -313,8 +469,8 @@ export class Game {
 
           if (a.team !== b.team) {
             const impactSpeed = -approach;
-            this.damage(a, contactAngle(a, nx, ny), impactSpeed);
-            this.damage(b, contactAngle(b, -nx, -ny), impactSpeed);
+            this.damage(a, impactDamage(contactAngle(a, nx, ny), impactSpeed));
+            this.damage(b, impactDamage(contactAngle(b, -nx, -ny), impactSpeed));
           }
         }
 
@@ -325,8 +481,9 @@ export class Game {
     }
   }
 
-  private damage(ship: Ship, theta: number, impactSpeed: number): void {
-    ship.hp -= impactDamage(theta, impactSpeed);
+  private damage(ship: Ship, amount: number): void {
+    if (ship.hp <= 0) return; // already destroyed: no further damage, and no second explosion
+    ship.hp -= amount;
     if (ship.hp <= 0) {
       this.explosions.push({
         id: this.nextExplosionId++,
@@ -410,6 +567,7 @@ export class Game {
         indomitable,
       }));
   }
+
   /** Explosions in progress whose blast is within the viewer's (wrapped) viewport plus a margin. */
   explosionsFor(viewerId: string): ExplosionState[] {
     const viewer = this.ships.get(viewerId);
@@ -427,6 +585,18 @@ export class Game {
       }
     }
     return result;
+  }
+
+  shotsFor(viewerId: string): ShotState[] {
+    const viewer = this.ships.get(viewerId);
+    if (!viewer) return [];
+    const half = VIEW_SIZE / 2 + INTEREST_MARGIN + SHOT_RADIUS;
+    return this.shots
+      .filter(({ pos }) =>
+        Math.abs(wrapDelta(pos.x - viewer.x, WORLD_WIDTH)) <= half &&
+        Math.abs(wrapDelta(pos.y - viewer.y, WORLD_HEIGHT)) <= half,
+      )
+      .map(({ id, pos }) => ({ id, pos: { ...pos } }));
   }
 }
 

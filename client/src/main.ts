@@ -225,7 +225,7 @@ function connect(): void {
       renderer.playerCount = msg.ships.length;
       renderer.respawnIn = msg.respawnIn;
       // A server that predates explosions omits the field.
-      renderer.pushSnapshot(msg.ships, msg.asteroids, msg.explosions ?? [], msg.time);
+      renderer.pushSnapshot(msg.ships, msg.asteroids, msg.shots, msg.explosions ?? [], msg.time);
     }
   });
   socket.addEventListener("close", () => {

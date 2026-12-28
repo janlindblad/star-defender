@@ -110,6 +110,7 @@ setInterval(() => {
       ships: game.snapshotFor(id),
       asteroids: game.asteroidsFor(id),
       explosions: game.explosionsFor(id),
+      shots: game.shotsFor(id),
       respawnIn: game.respawnIn(id),
     });
   }

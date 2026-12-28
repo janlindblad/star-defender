@@ -34,6 +34,19 @@ export function impactDamage(theta: number, impactSpeed: number): number {
   return hullDamage(theta) * Math.min(impactSpeed / REFERENCE_IMPACT_SPEED, MAX_SPEED_FACTOR);
 }
 
+/** First contact along a displacement in the wrapping world, or Infinity on a miss. */
+export function circleHitTime(start: Vec2, dx: number, dy: number, center: Vec2, radius: number): number {
+  const x = wrapDelta(start.x - center.x, WORLD_WIDTH);
+  const y = wrapDelta(start.y - center.y, WORLD_HEIGHT);
+  const gap = x * x + y * y - radius * radius;
+  if (gap <= 0) return 0;
+  const approach = x * dx + y * dy;
+  const discriminant = approach * approach - (dx * dx + dy * dy) * gap;
+  if (approach >= 0 || discriminant < 0) return Infinity;
+  const time = gap / (-approach + Math.sqrt(discriminant));
+  return time <= 1 ? time : Infinity;
+}
+
 export function moveAgainstBases(
   pos: Vec2,
   body: { vx: number; vy: number },

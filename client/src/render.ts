@@ -3,6 +3,7 @@ import {
   EXPLOSION_REACH,
   MAX_HP,
   SHIP_RADIUS,
+  SHOT_RADIUS,
   TEAM_BASE_RADIUS,
   TEAM_BASES,
   TEAM_COLORS,
@@ -15,6 +16,8 @@ import {
   type AsteroidState,
   type ExplosionState,
   type ShipState,
+  type ShotState,
+  type Vec2,
 } from "@star-defender/shared";
 
 import { drawExplosion } from "./explosion";
@@ -29,6 +32,7 @@ interface Snapshot {
   time: number;
   ships: Map<string, ShipState>;
   asteroids: Map<string, AsteroidState>;
+  shots: Map<string, ShotState>;
 }
 
 function hash(x: number, y: number): number {
@@ -48,16 +52,20 @@ function lerpAngle(a: number, b: number, t: number): number {
   return a + d * t;
 }
 
+function interpolatePosition(a: Vec2, b: Vec2, t: number): Vec2 {
+  return {
+    x: wrap(a.x + wrapDelta(b.x - a.x, WORLD_WIDTH) * t, WORLD_WIDTH),
+    y: wrap(a.y + wrapDelta(b.y - a.y, WORLD_HEIGHT) * t, WORLD_HEIGHT),
+  };
+}
+
 function interpolate(a: ShipState, b: ShipState, t: number): ShipState {
   return {
     id: b.id,
     name: b.name,
     team: b.team,
     hp: b.hp,
-    pos: {
-      x: wrap(a.pos.x + wrapDelta(b.pos.x - a.pos.x, WORLD_WIDTH) * t, WORLD_WIDTH),
-      y: wrap(a.pos.y + wrapDelta(b.pos.y - a.pos.y, WORLD_HEIGHT) * t, WORLD_HEIGHT),
-    },
+    pos: interpolatePosition(a.pos, b.pos, t),
     angle: lerpAngle(a.angle, b.angle, t),
   };
 }
@@ -67,10 +75,7 @@ function interpolateAsteroid(a: AsteroidState, b: AsteroidState, t: number): Ast
     id: b.id,
     radius: b.radius,
     indomitable: b.indomitable,
-    pos: {
-      x: wrap(a.pos.x + wrapDelta(b.pos.x - a.pos.x, WORLD_WIDTH) * t, WORLD_WIDTH),
-      y: wrap(a.pos.y + wrapDelta(b.pos.y - a.pos.y, WORLD_HEIGHT) * t, WORLD_HEIGHT),
-    },
+    pos: interpolatePosition(a.pos, b.pos, t),
     angle: lerpAngle(a.angle, b.angle, t),
   };
 }
@@ -103,6 +108,7 @@ export class Renderer {
   pushSnapshot(
     ships: ShipState[],
     asteroids: AsteroidState[],
+    shots: ShotState[],
     explosions: ExplosionState[],
     serverTime: number,
     arrival = performance.now(),
@@ -112,6 +118,7 @@ export class Renderer {
       time,
       ships: new Map(ships.map((s) => [s.id, s])),
       asteroids: new Map(asteroids.map((asteroid) => [asteroid.id, asteroid])),
+      shots: new Map(shots.map((shot) => [shot.id, shot])),
     });
     if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
     // An explosion is reported on every update while it lasts; remember when it started, on the smoothed timeline.
@@ -126,16 +133,26 @@ export class Renderer {
     this.timeline.reset();
   }
 
-  private sample(now: number): { ships: ShipState[]; asteroids: AsteroidState[]; time: number } {
+  private sample(now: number): {
+    ships: ShipState[];
+    asteroids: AsteroidState[];
+    shots: ShotState[];
+    time: number;
+  } {
     const snaps = this.snapshots;
-    if (snaps.length === 0) return { ships: [], asteroids: [], time: 0 };
+    if (snaps.length === 0) return { ships: [], asteroids: [], shots: [], time: 0 };
     const t = this.timeline.renderTime(now);
     let i = snaps.length - 1;
     while (i > 0 && snaps[i].time > t) i--;
     const a = snaps[i];
     const b = snaps[i + 1];
     if (!b || t <= a.time) {
-      return { ships: [...a.ships.values()], asteroids: [...a.asteroids.values()], time: t };
+      return {
+        ships: [...a.ships.values()],
+        asteroids: [...a.asteroids.values()],
+        shots: [...a.shots.values()],
+        time: t,
+      };
     }
     const alpha = Math.min(1, (t - a.time) / (b.time - a.time));
     return {
@@ -148,6 +165,10 @@ export class Renderer {
       asteroids: [...b.asteroids.values()].map((asteroid) => {
         const prev = a.asteroids.get(asteroid.id);
         return prev ? interpolateAsteroid(prev, asteroid, alpha) : asteroid;
+      }),
+      shots: [...b.shots.values()].map((shot) => {
+        const prev = a.shots.get(shot.id);
+        return prev ? { ...shot, pos: interpolatePosition(prev.pos, shot.pos, alpha) } : shot;
       }),
     };
   }
@@ -177,7 +198,7 @@ export class Renderer {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const { ships, asteroids, time } = this.sample(now);
+    const { ships, asteroids, shots, time } = this.sample(now);
     const me = ships.find((s) => s.id === myId);
     if (!me) return;
 
@@ -199,6 +220,12 @@ export class Renderer {
     }
     for (const asteroid of asteroids) this.drawAsteroid(asteroid, cam.x, cam.y);
     for (const s of ships) this.drawShip(s, cam.x, cam.y);
+    ctx.fillStyle = "#fff";
+    for (const { pos } of shots) {
+      ctx.beginPath();
+      ctx.arc(wrapDelta(pos.x - cam.x, WORLD_WIDTH), wrapDelta(pos.y - cam.y, WORLD_HEIGHT), SHOT_RADIUS, 0, Math.PI * 2);
+      ctx.fill();
+    }
     this.drawExplosions(time, cam.x, cam.y);
     this.drawHud(me);
   }

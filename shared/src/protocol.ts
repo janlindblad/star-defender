@@ -40,6 +40,11 @@ export interface ExplosionState {
   age: number;
 }
 
+export interface ShotState {
+  id: string;
+  pos: Vec2;
+}
+
 export interface InputState {
   thrust: boolean;
   turn: -1 | 0 | 1;
@@ -55,7 +60,7 @@ export type ClientMessage =
 export type ServerMessage =
   | { type: "welcome"; id: string }
   | { type: "teams"; counts: Partial<Record<TeamColor, number>> }
-  /** Ships and asteroids visible to the receiving player (wrapped distance within their viewport). */
+  /** Ships, asteroids, and shots visible to the receiving player. */
   | {
       type: "state";
       tick: number;
@@ -65,6 +70,7 @@ export type ServerMessage =
       asteroids: AsteroidState[];
       /** Ship explosions in progress near the receiving player. */
       explosions: ExplosionState[];
+      shots: ShotState[];
       /** Whole seconds until eligible to spawn; 0 means waiting for a clear spot. */
       respawnIn?: number;
     };
