@@ -246,7 +246,9 @@ function connect(): void {
 connect();
 
 function frame(): void {
-  if (myId) renderer.draw(myId);
+  if (myId) {
+    renderer.draw(myId, performance.now(), keys.has("ArrowUp") || keys.has("KeyW"));
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

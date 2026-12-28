@@ -12,6 +12,7 @@ export interface ShipState {
   name: string;
   team: TeamColor;
   pos: Vec2;
+  velocity: Vec2;
   /** Heading in radians; 0 points along +x, increasing clockwise on screen. */
   angle: number;
   /** Hit points, 0-100. A ship awaiting spawn has 0 HP and is only sent to its owner. */

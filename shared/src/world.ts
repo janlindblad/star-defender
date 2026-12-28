@@ -24,6 +24,7 @@ export const TEAM_BASES = teams.map((team, index) => {
 export const VIEW_SIZE = 900;
 
 export const TICK_RATE = 30;
+export const MAX_SPEED = 500;
 
 export const MAX_HP = 100;
 
