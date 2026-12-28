@@ -7,47 +7,58 @@
     <style>
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; color: #fff; }
       canvas { display: block; width: 100%; height: 100%; }
-      /* Layout: the game stays a square; the leftover space becomes a left and right sidebar (landscape) or a footer (portrait). */
+      /*
+        Layout: the game view is always a square (--side). client/src/layout.ts picks one of three arrangements for
+        the window and sets data-layout on #app:
+          sidebars  info above controls in a left and a right sidebar, game view between them
+          strip     game view on top; below it a control cluster in each corner with the info panels between
+          footer    game view on top; below it the info panels side by side, then ONE control cluster
+      */
       #app {
-        --min-panel: 190px; --min-footer: 230px;
-        --side: min(100dvh, calc(100dvw - 2 * var(--min-panel)));
-        position: fixed; inset: 0; display: grid;
-        grid-template-columns: minmax(0, 1fr) var(--side) minmax(0, 1fr);
-        grid-template-rows: 100%;
-        grid-template-areas: "left stage right";
+        position: fixed; inset: 0; display: grid; justify-content: center; align-content: start;
         user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none;
       }
-      #stage { grid-area: stage; width: var(--side); height: var(--side); align-self: center; }
-      #panel-left { grid-area: left; } #panel-right { grid-area: right; }
-      @media (orientation: portrait) {
-        #app {
-          --side: min(100dvw, calc(100dvh - var(--min-footer)));
-          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: var(--side) minmax(0, 1fr);
-          grid-template-areas: "stage stage" "left right";
-        }
-        #stage { justify-self: center; align-self: start; }
+      #stage { grid-area: st; width: var(--side); height: var(--side); justify-self: center; align-self: start; }
+      #info-left { grid-area: il; } #info-right { grid-area: ir; }
+      #controls-left { grid-area: cl; } #controls-right { grid-area: cr; }
+      #app[data-layout="sidebars"] {
+        grid-template-columns: minmax(0, 1fr) var(--side) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+        grid-template-areas: "il st ir" "cl st cr"; width: 100%; height: 100%; align-content: stretch;
       }
-      .panel { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 12px; box-sizing: border-box; background: #0b1020; min-width: 0; min-height: 0; overflow: hidden; }
+      #app[data-layout="sidebars"] #stage { align-self: center; }
+      #app[data-layout="strip"] {
+        grid-template-columns: var(--sidebar-w) minmax(0, 1fr) minmax(0, 1fr) var(--sidebar-w);
+        grid-template-rows: var(--side) var(--info-h); grid-template-areas: "st st st st" "cl il ir cr"; width: 100%;
+      }
+      #app[data-layout="footer"] {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-rows: var(--side) var(--info-h) var(--controls-h); grid-template-areas: "st st" "il ir" "cl cl"; width: 100%;
+      }
+      #app[data-layout="footer"] #controls-right { display: none; }
+      .panel { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 12px; box-sizing: border-box; background: #0b1020; min-width: 0; min-height: 0; overflow: auto; }
       .panel .info { display: grid; gap: 6px; font-size: 14px; color: #c8d3e6; }
       .panel .info strong { color: #fff; }
       .panel .info-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #8a97b5; }
+      #app:not([data-layout="sidebars"]) .panel { padding: 8px 10px; gap: 6px; }
+      #app:not([data-layout="sidebars"]) .panel .info { gap: 2px; font-size: 12px; }
+      #app:not([data-layout="sidebars"]) #flight-controls { gap: 4px; }
+      #app:not([data-layout="sidebars"]) #flight-controls button { padding: 5px 8px; font-size: 12px; }
       #hp-bar, #armor-bar { height: 10px; border-radius: 5px; background: #1c2540; overflow: hidden; }
       #hp-fill { height: 100%; width: 0; background: #4f8; transition: width 0.15s, background-color 0.15s; }
       #armor-fill { height: 100%; width: 0; background: #55bfff; transition: width 0.15s; }
       #flight-controls { display: grid; gap: 8px; }
       #flight-controls button { padding: 8px 10px; cursor: pointer; }
-      .touch-controls { display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, minmax(52px, 1fr)); grid-template-areas: "al th ar bo" "tl fi tr bo"; gap: 6px; max-width: 240px; width: 100%; margin: 0 auto; }
-      .touch-button { min-height: 52px; min-width: 0; padding: 0; font-size: 22px; font-weight: 700; color: #e8eefc; background: #1c2a55; border: 2px solid #2d3f7a; border-radius: 10px; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; }
+      /* One control cluster: boost on top (room beside it for the weapon buttons), then turret and ship controls. */
+      .touch-controls { display: grid; grid-template-columns: repeat(12, 1fr); grid-template-rows: repeat(3, minmax(40px, 1fr)); gap: 6px; width: 100%; max-width: 260px; height: 100%; margin: 0 auto; }
+      #app[data-layout="footer"] .touch-controls { max-width: 380px; }
+      .touch-boost { grid-column: 1 / -1; grid-row: 1; }
+      .touch-aimLeft { grid-column: 1 / span 4; grid-row: 2; } .touch-thrust { grid-column: 5 / span 4; grid-row: 2; } .touch-aimRight { grid-column: 9 / span 4; grid-row: 2; }
+      .touch-left { grid-column: 1 / span 4; grid-row: 3; } .touch-fire { grid-column: 5 / span 4; grid-row: 3; } .touch-right { grid-column: 9 / span 4; grid-row: 3; }
+      .touch-button { min-height: 0; min-width: 0; padding: 0; font-size: 22px; font-weight: 700; color: #e8eefc; background: #1c2a55; border: 2px solid #2d3f7a; border-radius: 10px; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; }
       .touch-button.touch-fire { font-size: 12px; letter-spacing: 0.08em; background: #5a2030; border-color: #8a3048; }
-      .touch-button.touch-boost { font-size: 9px; }
+      .touch-button.touch-boost { font-size: 14px; letter-spacing: 0.12em; }
       .touch-button.active { background: #2a6; border-color: #4f8; color: #fff; }
       .touch-button.touch-fire.active { background: #d44; border-color: #f88; }
-      @media (orientation: portrait) {
-        .panel { padding: 6px; gap: 4px; }
-        .panel .info { gap: 2px; font-size: 12px; }
-        .touch-controls { grid-template-rows: repeat(2, minmax(44px, 1fr)); gap: 4px; }
-        .touch-button { min-height: 44px; }
-      }
       #login { position: fixed; inset: 0; display: flex; overflow: auto; background: rgba(0, 0, 0, 0.85); }
       #login form { display: flex; flex-direction: column; gap: 12px; width: min(360px, calc(100% - 32px)); margin: auto; padding: 16px 0; }
       #login h1 { margin: 0 0 8px; text-align: center; }
@@ -83,8 +94,8 @@
     </style>
   </head>
   <body>
-    <div id="app">
-      <aside id="panel-left" class="panel" aria-label="Pilot status and controls">
+    <div id="app" data-layout="sidebars">
+      <aside id="info-left" class="panel" aria-label="Pilot status">
         <section class="info" aria-label="Pilot">
           <div class="info-label">Pilot</div>
           <div><strong id="info-name">-</strong> <span id="info-team"></span></div>
@@ -97,10 +108,9 @@
           <div>Damage threshold: <strong id="info-armor-threshold">-</strong></div>
           <div><span class="info-label">Boost (Shift)</span> <strong id="info-boost">-</strong></div>
         </section>
-        <div class="touch-mount"></div>
       </aside>
       <main id="stage"><canvas id="game"></canvas></main>
-      <aside id="panel-right" class="panel" aria-label="Ship info and controls">
+      <aside id="info-right" class="panel" aria-label="Ship info">
         <section class="info" aria-label="Ship">
           <div class="info-label">Skill points</div>
           <div><strong id="info-points">-</strong></div>
@@ -114,8 +124,9 @@
           <button id="lock-pointer" type="button" class="hidden">Lock pointer</button>
           <button id="leave" type="button" class="hidden">Return to lobby</button>
         </div>
-        <div class="touch-mount"></div>
       </aside>
+      <div id="controls-left" class="panel"><div class="touch-mount"></div></div>
+      <div id="controls-right" class="panel"><div class="touch-mount"></div></div>
     </div>
     <div id="login">
       <form id="login-form">

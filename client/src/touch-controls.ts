@@ -4,18 +4,16 @@ interface ControlSpec {
   action: TouchAction;
   label: string;
   title: string;
-  /** Layout slot, so both sidebars look the same. */
-  area: string;
 }
 
 const CONTROLS: ControlSpec[] = [
-  { action: "aimLeft", label: "⟲", title: "Rotate turrets or steer missile left (Z / J)", area: "al" },
-  { action: "thrust", label: "▲", title: "Thrust (W / ↑)", area: "th" },
-  { action: "aimRight", label: "⟳", title: "Rotate turrets or steer missile right (X / K)", area: "ar" },
-  { action: "left", label: "◀", title: "Turn left (A / ←)", area: "tl" },
-  { action: "fire", label: "FIRE", title: "Fire (Space)", area: "fi" },
-  { action: "right", label: "▶", title: "Turn right (D / →)", area: "tr" },
-  { action: "boost", label: "BOOST", title: "Boost (Shift)", area: "bo" },
+  { action: "aimLeft", label: "⟲", title: "Rotate turrets or steer missile left (Z / J)" },
+  { action: "thrust", label: "▲", title: "Thrust (W / ↑)" },
+  { action: "aimRight", label: "⟳", title: "Rotate turrets or steer missile right (X / K)" },
+  { action: "left", label: "◀", title: "Turn left (A / ←)" },
+  { action: "fire", label: "FIRE", title: "Fire (Space)" },
+  { action: "right", label: "▶", title: "Turn right (D / →)" },
+  { action: "boost", label: "BOOST", title: "Boost (Shift)" },
 ];
 
 /**
@@ -31,7 +29,6 @@ export function mountTouchControls(containers: Iterable<HTMLElement>, holds: Hol
       button.type = "button";
       button.className = `touch-button touch-${spec.action}`;
       button.dataset.action = spec.action;
-      button.style.gridArea = spec.area;
       button.textContent = spec.label;
       button.title = spec.title;
       button.setAttribute("aria-label", spec.title);

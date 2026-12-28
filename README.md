@@ -36,11 +36,19 @@ Open several browser tabs to see multiple players in the same world.
 
 ### Layout
 
-The game view is always square. On landscape screens the leftover space becomes a left and a right sidebar; on portrait
-screens it becomes a footer split into the same two halves. Each half shows light player info (pilot, team, hull,
-skill points) and the full set of on-screen controls; the base upgrade, pointer lock and return-to-lobby buttons are in
-the right half. The coordinates, frame rate and timing diagnostics are only shown with `?debug`, in the lower-left
-corner of the game view.
+The game view is always a square. The page picks whichever arrangement gives the largest square for the window
+([`client/src/layout.ts`](./client/src/layout.ts)):
+
+- **Sidebars** (wide windows): the view in the middle, and in each sidebar the info on top and a control cluster below.
+- **Strip** (near-square windows, including tablets in portrait): the view fills the top; below it a control cluster
+  sits in each corner with the pilot and ship info between them.
+- **Footer** (tall narrow windows such as phones): the view on top, the two info panels side by side, and then a
+  single control cluster (not duplicated).
+
+A control cluster has **Boost** on its own row on top (with room beside it for weapon buttons later), then rotate turrets /
+thrust / rotate turrets, then turn / fire / turn. The base upgrade, pointer lock and return-to-lobby buttons are with the
+ship info. The coordinates, frame rate and timing diagnostics are only shown with `?debug`, in the lower-left corner of
+the view.
 
 Players who choose the same color are teammates: their ships still collide, but do not damage one another.
 The eight color-coded team bases sit at equal intervals around a ring. Players join and respawn in separate,
