@@ -1,6 +1,9 @@
 import {
+  ARMOR_THRESHOLD,
+  ARMOR_THRESHOLD_RETENTION,
   EXPLOSION_DURATION_MS,
   EXPLOSION_REACH,
+  MAX_ARMOR,
   MAX_HP,
   DEFAULT_TEAM,
   SHIP_RADIUS,
@@ -91,6 +94,8 @@ interface Ship {
   angle: number;
   hp: number;
   maxHp: number;
+  armor: number;
+  armorThreshold: number;
   skillPoints: number;
   /** Engine output, 0 (off) to 1 (full thrust); builds while thrust is held. Drives the engine flame. */
   throttle: number;
@@ -182,6 +187,8 @@ export class Game {
       angle: spawn.angle ?? Math.random() * Math.PI * 2,
       hp: maxHp,
       maxHp,
+      armor: MAX_ARMOR,
+      armorThreshold: ARMOR_THRESHOLD,
       skillPoints: STARTING_SKILL_POINTS,
       throttle: 0,
       upgrades,
@@ -648,6 +655,14 @@ export class Game {
 
   private damage(ship: Ship, amount: number): void {
     if (ship.hp <= 0) return; // already destroyed: no further damage, and no second explosion
+    if (ship.armor > 0) {
+      if (amount <= ship.armorThreshold) return;
+      amount -= ship.armorThreshold;
+      ship.armorThreshold *= ARMOR_THRESHOLD_RETENTION;
+      const absorbed = Math.min(ship.armor, amount);
+      ship.armor -= absorbed;
+      amount -= absorbed;
+    }
     ship.hp -= amount;
     if (ship.hp <= 0) {
       this.addExplosion("ship", { x: ship.x, y: ship.y }, ship.vx, ship.vy, SHIP_RADIUS, ship.team);
@@ -673,6 +688,8 @@ export class Game {
       ship.vy = 0;
       ship.angle = angle ?? Math.random() * Math.PI * 2;
       ship.hp = ship.maxHp;
+      ship.armor = MAX_ARMOR;
+      ship.armorThreshold = ARMOR_THRESHOLD;
       return;
     }
   }
@@ -703,6 +720,8 @@ export class Game {
           aimAngle: s.input.aimAngle ?? s.angle,
           hp: Math.ceil(s.hp),
           maxHp: s.maxHp,
+          armor: s.armor,
+          armorThreshold: s.armor > 0 ? s.armorThreshold : 0,
           throttle: s.throttle,
         });
       }
