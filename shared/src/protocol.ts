@@ -11,6 +11,8 @@ export interface ShipState {
   pos: Vec2;
   /** Heading in radians; 0 points along +x, increasing clockwise on screen. */
   angle: number;
+  /** Hit points, 0-100. 0 means destroyed (only sent to the ship's own player, while awaiting respawn). */
+  hp: number;
 }
 
 export interface InputState {
@@ -28,4 +30,10 @@ export type ClientMessage =
 export type ServerMessage =
   | { type: "welcome"; id: string }
   /** Ships visible to the receiving player (wrapped distance within their viewport). */
-  | { type: "state"; tick: number; ships: ShipState[] };
+  | {
+      type: "state";
+      tick: number;
+      ships: ShipState[];
+      /** Whole seconds until respawn; only present while the receiving player's ship is destroyed. */
+      respawnIn?: number;
+    };

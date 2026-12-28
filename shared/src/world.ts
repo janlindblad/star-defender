@@ -7,6 +7,8 @@ export const VIEW_HEIGHT = 720;
 
 export const TICK_RATE = 30;
 
+export const MAX_HP = 100;
+
 /** Wraps a coordinate into [0, size). */
 export function wrap(value: number, size: number): number {
   return ((value % size) + size) % size;

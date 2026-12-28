@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { WORLD_WIDTH } from "@star-defender/shared";
 import { Game } from "./game";
+import { hullDamage } from "./collision";
 
 function shipOf(game: Game, id: string) {
   const ship = game.snapshotFor(id).find((s) => s.id === id);
@@ -48,4 +49,53 @@ test("distant ships are not included in a snapshot", () => {
   ships.get("b").x = WORLD_WIDTH / 2;
   ships.get("b").y = WORLD_WIDTH / 2;
   assert.deepEqual(game.snapshotFor("a").map((s) => s.id), ["a"]);
+});
+
+const hpOf = (game: Game, id: string, viewer = id) => game.snapshotFor(viewer).find((s) => s.id === id)?.hp;
+
+test("damage grows linearly from nose (5) through side (15) to rear (30)", () => {
+  assert.equal(hullDamage(0), 5);
+  assert.equal(hullDamage(Math.PI / 2), 15);
+  assert.equal(hullDamage(Math.PI), 30);
+  assert.equal(hullDamage(Math.PI / 4), 10);
+});
+
+test("ramming with the nose hurts the rammer less than the rear-ended ship, and momentum is conserved", () => {
+  const game = new Game();
+  // a rams b from behind: a's nose meets b's tail; both face +x.
+  game.addShip("a", "A", { x: 500, y: 500, angle: 0, vx: 200 });
+  game.addShip("b", "B", { x: 533, y: 500, angle: 0 });
+  game.step(1 / 30);
+  const a = hpOf(game, "a")!;
+  const b = hpOf(game, "b")!;
+  assert.ok(a < 100 && b < a, `expected 0 < nose damage < rear damage, got a=${a} b=${b}`);
+  const ships = (game as any).ships;
+  const momentum = ships.get("a").vx + ships.get("b").vx;
+  assert.ok(Math.abs(momentum - 200) < 10, `momentum ${momentum}`);
+  assert.ok(ships.get("b").vx > ships.get("a").vx, "b should be knocked ahead of a");
+});
+
+test("fast head-on ships bounce instead of passing through each other", () => {
+  const game = new Game();
+  game.addShip("a", "A", { x: 500, y: 500, angle: 0, vx: 500 });
+  game.addShip("b", "B", { x: 560, y: 500, angle: Math.PI, vx: -500 });
+  const ships = (game as any).ships;
+  for (let i = 0; i < 30; i++) {
+    game.step(1 / 30);
+    assert.ok(ships.get("a").x < ships.get("b").x, `ships swapped order at tick ${i}`);
+  }
+});
+
+test("a destroyed ship is hidden from others and respawns with full hp after a delay", () => {
+  const game = new Game();
+  game.addShip("a", "A", { x: 500, y: 500, angle: 0, vx: 300 });
+  game.addShip("b", "B", { x: 533, y: 500, angle: 0 });
+  (game as any).ships.get("b").hp = 1;
+  game.step(1 / 30);
+  assert.equal(hpOf(game, "b"), 0);
+  assert.equal(game.respawnIn("b"), 3);
+  assert.equal(hpOf(game, "b", "a"), undefined);
+  for (let i = 0; i < 30 * 3 + 2; i++) game.step(1 / 30);
+  assert.equal(hpOf(game, "b"), 100);
+  assert.equal(game.respawnIn("b"), undefined);
 });

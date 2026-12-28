@@ -92,8 +92,10 @@ setInterval(() => {
   game.step(dt);
   for (const [id, ws] of players) {
     if (ws.readyState !== ws.OPEN) continue;
-    send(ws, { type: "state", tick: game.tick, ships: game.snapshotFor(id) });
+    send(ws, { type: "state", tick: game.tick, ships: game.snapshotFor(id), respawnIn: game.respawnIn(id) });
   }
 }, 1000 / TICK_RATE);
 
-console.log(`Star Defender server listening on port ${port} - status and invites: http://localhost:${port}/`);
+console.log(`Star Defender server listening on all network interfaces, port ${port}`);
+console.log(`Status page: http://localhost:${port}/`);
+console.log(`Invite base URL: ${process.env.PUBLIC_URL ?? "(not set; using LAN addresses)"}`);

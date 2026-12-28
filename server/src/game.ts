@@ -1,4 +1,5 @@
 import {
+  MAX_HP,
   VIEW_HEIGHT,
   VIEW_WIDTH,
   WORLD_HEIGHT,
@@ -8,6 +9,7 @@ import {
   type InputState,
   type ShipState,
 } from "@star-defender/shared";
+import { impactDamage } from "./collision";
 
 const TURN_RATE = 3.5; // rad/s
 const THRUST = 400; // units/s^2
@@ -15,6 +17,15 @@ const DRAG = 0.4; // fraction of velocity lost per second
 const MAX_SPEED = 500; // units/s
 /** Extra margin beyond the viewport within which other ships are still sent. */
 const INTEREST_MARGIN = 150;
+
+/** Ships collide as equal-mass circles of this radius. */
+const SHIP_RADIUS = 16;
+const RESTITUTION = 0.8;
+const RESPAWN_DELAY = 3; // s
+/** Spawn spots keep at least this distance from other live ships when possible. */
+const SPAWN_CLEARANCE = 200;
+/** Physics substep limit; keeps relative motion per substep well below the ship diameter. */
+const MAX_SUBSTEP = 1 / 120;
 
 interface Ship {
   id: string;
@@ -24,6 +35,9 @@ interface Ship {
   vx: number;
   vy: number;
   angle: number;
+  hp: number;
+  /** Seconds until respawn while destroyed (hp is 0), otherwise 0. */
+  respawnTimer: number;
   input: InputState;
 }
 
@@ -37,17 +51,30 @@ export class Game {
     return this.ships.size;
   }
 
-  addShip(id: string, name: string): void {
-    this.ships.set(id, {
+  addShip(
+    id: string,
+    name: string,
+    spawn: { x?: number; y?: number; angle?: number; vx?: number; vy?: number } = {},
+  ): void {
+    const ship: Ship = {
       id,
       name,
-      x: Math.random() * WORLD_WIDTH,
-      y: Math.random() * WORLD_HEIGHT,
-      vx: 0,
-      vy: 0,
-      angle: Math.random() * Math.PI * 2,
+      x: 0,
+      y: 0,
+      vx: spawn.vx ?? 0,
+      vy: spawn.vy ?? 0,
+      angle: spawn.angle ?? Math.random() * Math.PI * 2,
+      hp: MAX_HP,
+      respawnTimer: 0,
       input: NO_INPUT,
-    });
+    };
+    if (spawn.x !== undefined && spawn.y !== undefined) {
+      ship.x = spawn.x;
+      ship.y = spawn.y;
+    } else {
+      this.placeAtFreeSpot(ship);
+    }
+    this.ships.set(id, ship);
   }
 
   removeShip(id: string): void {
@@ -59,9 +86,30 @@ export class Game {
     if (ship) ship.input = input;
   }
 
+  /** Whole seconds until the ship respawns, or undefined if it is alive. */
+  respawnIn(id: string): number | undefined {
+    const ship = this.ships.get(id);
+    return ship && ship.hp <= 0 ? Math.ceil(ship.respawnTimer) : undefined;
+  }
+
   step(dt: number): void {
     this.tick++;
+    const substeps = Math.max(1, Math.ceil(dt / MAX_SUBSTEP));
+    const h = dt / substeps;
+    for (let i = 0; i < substeps; i++) {
+      this.move(h);
+      this.collide();
+    }
     for (const s of this.ships.values()) {
+      if (s.hp > 0) continue;
+      s.respawnTimer -= dt;
+      if (s.respawnTimer <= 0) this.respawn(s);
+    }
+  }
+
+  private move(dt: number): void {
+    for (const s of this.ships.values()) {
+      if (s.hp <= 0) continue;
       s.angle += s.input.turn * TURN_RATE * dt;
       if (s.input.thrust) {
         s.vx += Math.cos(s.angle) * THRUST * dt;
@@ -80,7 +128,86 @@ export class Game {
     }
   }
 
-  /** Ships within the viewer's (wrapped) viewport plus a margin, always including the viewer. */
+  /** Pairwise ship collisions (O(n^2); fine for a few dozen players). */
+  private collide(): void {
+    const ships = [...this.ships.values()];
+    const minDist = SHIP_RADIUS * 2;
+    for (let i = 0; i < ships.length; i++) {
+      for (let j = i + 1; j < ships.length; j++) {
+        const a = ships[i];
+        const b = ships[j];
+        if (a.hp <= 0 || b.hp <= 0) continue;
+        const dx = wrapDelta(b.x - a.x, WORLD_WIDTH);
+        const dy = wrapDelta(b.y - a.y, WORLD_HEIGHT);
+        const dist = Math.hypot(dx, dy);
+        if (dist >= minDist) continue;
+
+        // Unit normal from a to b.
+        const nx = dist > 1e-6 ? dx / dist : 1;
+        const ny = dist > 1e-6 ? dy / dist : 0;
+
+        // Separate the ships so they never overlap.
+        const push = (minDist - dist) / 2;
+        a.x = wrap(a.x - nx * push, WORLD_WIDTH);
+        a.y = wrap(a.y - ny * push, WORLD_HEIGHT);
+        b.x = wrap(b.x + nx * push, WORLD_WIDTH);
+        b.y = wrap(b.y + ny * push, WORLD_HEIGHT);
+
+        const approach = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (approach >= 0) continue; // already separating
+
+        // Equal masses: exchange impulse along the normal (conserves total momentum).
+        const impulse = (-(1 + RESTITUTION) * approach) / 2;
+        a.vx -= impulse * nx;
+        a.vy -= impulse * ny;
+        b.vx += impulse * nx;
+        b.vy += impulse * ny;
+
+        const impactSpeed = -approach;
+        this.damage(a, contactAngle(a, nx, ny), impactSpeed);
+        this.damage(b, contactAngle(b, -nx, -ny), impactSpeed);
+      }
+    }
+  }
+
+  private damage(ship: Ship, theta: number, impactSpeed: number): void {
+    ship.hp -= impactDamage(theta, impactSpeed);
+    if (ship.hp <= 0) {
+      ship.hp = 0;
+      ship.respawnTimer = RESPAWN_DELAY;
+      ship.vx = 0;
+      ship.vy = 0;
+    }
+  }
+
+  private respawn(ship: Ship): void {
+    ship.hp = MAX_HP;
+    ship.respawnTimer = 0;
+    ship.vx = 0;
+    ship.vy = 0;
+    this.placeAtFreeSpot(ship);
+  }
+
+  private placeAtFreeSpot(ship: Ship): void {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      ship.x = Math.random() * WORLD_WIDTH;
+      ship.y = Math.random() * WORLD_HEIGHT;
+      ship.angle = Math.random() * Math.PI * 2;
+      const crowded = [...this.ships.values()].some(
+        (o) =>
+          o !== ship &&
+          o.hp > 0 &&
+          Math.hypot(wrapDelta(o.x - ship.x, WORLD_WIDTH), wrapDelta(o.y - ship.y, WORLD_HEIGHT)) <
+            SPAWN_CLEARANCE,
+      );
+      if (!crowded) return;
+    }
+  }
+
+  /**
+   * Live ships within the viewer's (wrapped) viewport plus a margin. The viewer is always
+   * included, even when destroyed (hp 0, frozen in place) so the camera has somewhere to stay.
+   */
   snapshotFor(viewerId: string): ShipState[] {
     const viewer = this.ships.get(viewerId);
     if (!viewer) return [];
@@ -90,12 +217,25 @@ export class Game {
     for (const s of this.ships.values()) {
       if (
         s === viewer ||
-        (Math.abs(wrapDelta(s.x - viewer.x, WORLD_WIDTH)) <= halfW &&
+        (s.hp > 0 &&
+          Math.abs(wrapDelta(s.x - viewer.x, WORLD_WIDTH)) <= halfW &&
           Math.abs(wrapDelta(s.y - viewer.y, WORLD_HEIGHT)) <= halfH)
       ) {
-        result.push({ id: s.id, name: s.name, pos: { x: s.x, y: s.y }, angle: s.angle });
+        result.push({
+          id: s.id,
+          name: s.name,
+          pos: { x: s.x, y: s.y },
+          angle: s.angle,
+          hp: Math.ceil(s.hp),
+        });
       }
     }
     return result;
   }
+}
+
+/** Angle between the ship's heading and the direction (dirX, dirY) to the contact point, in [0, PI]. */
+function contactAngle(ship: Ship, dirX: number, dirY: number): number {
+  const dot = Math.cos(ship.angle) * dirX + Math.sin(ship.angle) * dirY;
+  return Math.acos(Math.max(-1, Math.min(1, dot)));
 }

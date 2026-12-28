@@ -1,4 +1,5 @@
 import {
+  MAX_HP,
   VIEW_HEIGHT,
   VIEW_WIDTH,
   WORLD_HEIGHT,
@@ -25,6 +26,12 @@ function hash(x: number, y: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+function hpColor(hp: number): string {
+  if (hp >= 25) return "#4f8";
+  if (hp > 10) return "#fd3";
+  return "#f44";
+}
+
 function lerpAngle(a: number, b: number, t: number): number {
   const d = Math.atan2(Math.sin(b - a), Math.cos(b - a));
   return a + d * t;
@@ -34,6 +41,7 @@ function interpolate(a: ShipState, b: ShipState, t: number): ShipState {
   return {
     id: b.id,
     name: b.name,
+    hp: b.hp,
     pos: {
       x: wrap(a.pos.x + wrapDelta(b.pos.x - a.pos.x, WORLD_WIDTH) * t, WORLD_WIDTH),
       y: wrap(a.pos.y + wrapDelta(b.pos.y - a.pos.y, WORLD_HEIGHT) * t, WORLD_HEIGHT),
@@ -46,6 +54,8 @@ export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private snapshots: Snapshot[] = [];
   playerCount = 0;
+  /** Seconds until respawn while the player's own ship is destroyed. */
+  respawnIn: number | undefined;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext("2d")!;
@@ -72,7 +82,8 @@ export class Renderer {
     const alpha = Math.min(1, (t - a.time) / (b.time - a.time));
     return [...b.ships.values()].map((s) => {
       const prev = a.ships.get(s.id);
-      return prev ? interpolate(prev, s, alpha) : s;
+      // Don't interpolate across a death/respawn teleport.
+      return prev && prev.hp > 0 && s.hp > 0 ? interpolate(prev, s, alpha) : s;
     });
   }
 
@@ -150,6 +161,7 @@ export class Renderer {
   }
 
   private drawShip(s: ShipState, camX: number, camY: number, isMe: boolean): void {
+    if (s.hp <= 0) return; // destroyed; only the owner still receives it, for the camera position
     const { ctx } = this;
     // Position relative to the camera along the shortest wrapped path.
     const x = wrapDelta(s.pos.x - camX, WORLD_WIDTH);
@@ -166,10 +178,21 @@ export class Renderer {
     ctx.fillStyle = isMe ? "#4f8" : "#5bf";
     ctx.fill();
     ctx.restore();
+
     ctx.fillStyle = "#fff";
     ctx.font = "13px system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(s.name, x, y - 22);
+    ctx.fillText(s.name, x, y - 36);
+
+    // Hit point bar under the name.
+    const barW = 40;
+    const barH = 4;
+    const barX = x - barW / 2;
+    const barY = y - 31;
+    ctx.fillStyle = "rgba(0,0,0,0.6)";
+    ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
+    ctx.fillStyle = hpColor(s.hp);
+    ctx.fillRect(barX, barY, (barW * s.hp) / MAX_HP, barH);
   }
 
   private drawHud(me: ShipState): void {
@@ -179,5 +202,16 @@ export class Renderer {
     ctx.textAlign = "left";
     ctx.fillText(`x ${Math.round(me.pos.x)}  y ${Math.round(me.pos.y)}`, -VIEW_WIDTH / 2 + 12, -VIEW_HEIGHT / 2 + 22);
     ctx.fillText(`ships in view ${this.playerCount}`, -VIEW_WIDTH / 2 + 12, -VIEW_HEIGHT / 2 + 42);
+    ctx.fillText(`hp ${me.hp}`, -VIEW_WIDTH / 2 + 12, -VIEW_HEIGHT / 2 + 62);
+
+    if (me.hp <= 0) {
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f66";
+      ctx.font = "bold 36px system-ui, sans-serif";
+      ctx.fillText("Destroyed", 0, -10);
+      ctx.fillStyle = "#fff";
+      ctx.font = "18px system-ui, sans-serif";
+      ctx.fillText(`Respawning in ${this.respawnIn ?? 0} s`, 0, 24);
+    }
   }
 }

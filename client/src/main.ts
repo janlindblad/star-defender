@@ -100,6 +100,7 @@ form.addEventListener("submit", (e) => {
       loginEl.classList.add("hidden");
     } else if (msg.type === "state") {
       renderer.playerCount = msg.ships.length;
+      renderer.respawnIn = msg.respawnIn;
       renderer.pushSnapshot(msg.ships);
     }
   });
