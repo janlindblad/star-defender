@@ -1,4 +1,7 @@
 import {
+  BASE_ARMOR_MAX,
+  BASE_ARMOR_RADIUS,
+  BASE_SHIELD_MAX,
   EXPLOSION_DURATION_MS,
   EXPLOSION_REACH,
   LASER_BOUNCE_LOSS,
@@ -15,6 +18,7 @@ import {
   wrap,
   wrapDelta,
   type AsteroidState,
+  type BaseState,
   type BeamState,
   type ExplosionState,
   type MissileState,
@@ -49,6 +53,7 @@ stationImage.src = stationUrl;
 
 interface Snapshot {
   time: number;
+  bases: BaseState[];
   ships: Map<string, ShipState>;
   asteroids: Map<string, AsteroidState>;
   upgradeDrops: Map<string, UpgradeDropState>;
@@ -106,10 +111,12 @@ export class Renderer {
     arrival = performance.now(),
     missiles: MissileState[] = [],
     beams: BeamState[] = [],
+    bases: BaseState[] = [],
   ): void {
     const time = this.timeline.stamp(serverTime, arrival);
     this.snapshots.push({
       time,
+      bases,
       ships: new Map(ships.map((s) => [s.id, s])),
       asteroids: new Map(asteroids.map((asteroid) => [asteroid.id, asteroid])),
       upgradeDrops: new Map(upgradeDrops.map((drop) => [drop.id, drop])),
@@ -149,6 +156,7 @@ export class Renderer {
   }
 
   private sample(now: number): {
+    bases: BaseState[];
     ships: ShipState[];
     asteroids: AsteroidState[];
     upgradeDrops: UpgradeDropState[];
@@ -159,7 +167,7 @@ export class Renderer {
   } {
     const snaps = this.snapshots;
     if (snaps.length === 0) {
-      return { ships: [], asteroids: [], upgradeDrops: [], shots: [], missiles: [], beams: [], time: 0 };
+      return { bases: [], ships: [], asteroids: [], upgradeDrops: [], shots: [], missiles: [], beams: [], time: 0 };
     }
     const t = this.timeline.renderTime(now);
     let i = snaps.length - 1;
@@ -168,6 +176,7 @@ export class Renderer {
     const b = snaps[i + 1];
     if (!b || t <= a.time) {
       return {
+        bases: a.bases,
         ships: [...a.ships.values()],
         asteroids: [...a.asteroids.values()],
         upgradeDrops: [...a.upgradeDrops.values()],
@@ -180,6 +189,7 @@ export class Renderer {
     const alpha = Math.min(1, (t - a.time) / (b.time - a.time));
     return {
       time: t,
+      bases: alpha < 0.5 ? a.bases : b.bases,
       ships: [...b.ships.values()].map((s) => {
         const prev = a.ships.get(s.id);
         // Don't interpolate across a death/respawn teleport.
@@ -227,7 +237,7 @@ export class Renderer {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const { ships, asteroids, upgradeDrops, shots, missiles, beams, time } = this.sample(now);
+    const { bases, ships, asteroids, upgradeDrops, shots, missiles, beams, time } = this.sample(now);
     const me = ships.find((s) => s.id === myId);
     if (!me) return;
     // Fit the square logical viewport into the window, centered on the player's ship.
@@ -241,7 +251,7 @@ export class Renderer {
 
     const cam = me.pos;
     this.drawBackground(cam.x, cam.y);
-    this.drawTeamBases(cam.x, cam.y);
+    this.drawTeamBases(cam.x, cam.y, bases);
     if (this.debug) {
       const iao = asteroids.find((asteroid) => asteroid.indomitable);
       if (iao) this.drawDebugLineToIao(iao, cam.x, cam.y);
@@ -353,28 +363,80 @@ export class Renderer {
     ctx.restore();
   }
 
-  private drawTeamBases(camX: number, camY: number): void {
+  private drawTeamBases(camX: number, camY: number, bases: BaseState[]): void {
     const { ctx } = this;
     for (const base of TEAM_BASES) {
       const x = wrapDelta(base.x - camX, WORLD_WIDTH);
       const y = wrapDelta(base.y - camY, WORLD_HEIGHT);
       const color = TEAM_COLORS[base.team];
+      const state = bases.find((entry) => entry.team === base.team);
       if (stationImage.complete && stationImage.naturalWidth > 0) {
         const size = TEAM_BASE_RADIUS * 1.8;
         ctx.drawImage(stationImage, x - size / 2, y - size / 2, size, size);
       }
-      ctx.beginPath();
-      ctx.arc(x, y, TEAM_BASE_RADIUS, 0, Math.PI * 2);
-      ctx.fillStyle = `${color}18`;
-      ctx.fill();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 5;
-      ctx.stroke();
+      if (state && state.shield > 0) {
+        ctx.beginPath();
+        ctx.arc(x, y, TEAM_BASE_RADIUS, 0, Math.PI * 2);
+        ctx.fillStyle = `${color}18`;
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 5;
+        ctx.stroke();
+      }
+
+      if (state) {
+        const sprite = turretSprite("autocannon-front-top");
+        if (sprite) {
+          const pivot = SHIP_TURRETS["autocannon-front-top"];
+          const unit = SHIP_SPRITE_WIDTH / SHIP_VIEWBOX.width;
+          const pivotX = (pivot.x - (SHIP_VIEWBOX.x + SHIP_VIEWBOX.width / 2)) * unit;
+          const pivotY = (pivot.y - (SHIP_VIEWBOX.y + SHIP_VIEWBOX.height / 2)) * unit;
+          for (let i = 0; i < 4; i++) {
+            const mountAngle = (i * Math.PI) / 2;
+            const mountRadius = BASE_ARMOR_RADIUS - 10;
+            ctx.save();
+            ctx.translate(x + Math.cos(mountAngle) * mountRadius, y + Math.sin(mountAngle) * mountRadius);
+            ctx.rotate(state.cannonAngles[i] ?? mountAngle);
+            ctx.scale(5, 5);
+            ctx.drawImage(
+              sprite,
+              -SHIP_SPRITE_WIDTH / 2 - pivotX,
+              -SHIP_SPRITE_HEIGHT / 2 - pivotY,
+              SHIP_SPRITE_WIDTH,
+              SHIP_SPRITE_HEIGHT,
+            );
+            ctx.restore();
+          }
+        }
+      }
 
       ctx.fillStyle = color;
       ctx.font = "bold 16px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(`${base.team.toUpperCase()} TEAM BASE`, x, y - TEAM_BASE_RADIUS + 30);
+      if (state) {
+        const barWidth = 140;
+        const barX = x - barWidth / 2;
+        const barY = y - TEAM_BASE_RADIUS + 39;
+        const bars = [
+          { label: "Shield", value: state.shield, max: BASE_SHIELD_MAX, color: "#5bdcff" },
+          { label: "Armor", value: state.armor, max: BASE_ARMOR_MAX, color: "#ffbc5b" },
+        ];
+        ctx.font = "11px system-ui, sans-serif";
+        bars.forEach((bar, i) => {
+          const top = barY + i * 19;
+          ctx.fillStyle = "rgba(0,0,0,0.75)";
+          ctx.fillRect(barX - 1, top - 1, barWidth + 2, 15);
+          ctx.fillStyle = bar.color;
+          ctx.fillRect(barX, top, barWidth * Math.max(0, Math.min(1, bar.value / bar.max)), 13);
+          ctx.fillStyle = "#fff";
+          ctx.fillText(`${bar.label} ${Math.ceil(bar.value)} / ${bar.max}`, x, top + 11);
+        });
+      } else {
+        ctx.font = "11px system-ui, sans-serif";
+        ctx.fillStyle = "#fff";
+        ctx.fillText("Defense status unavailable", x, y - TEAM_BASE_RADIUS + 50);
+      }
     }
   }
 

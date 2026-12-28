@@ -54,11 +54,13 @@ export function moveAgainstBases(
   dx: number,
   dy: number,
   team?: TeamColor,
+  barriers: readonly { x: number; y: number; team: TeamColor; radius: number }[] =
+    TEAM_BASES.map((base) => ({ ...base, radius: TEAM_BASE_RADIUS })),
 ): boolean {
-  const reach = TEAM_BASE_RADIUS + radius;
   const travelSquared = dx * dx + dy * dy;
-  for (const base of TEAM_BASES) {
-    if (base.team === team) continue;
+  for (const base of barriers) {
+    if (base.team === team || base.radius <= 0) continue;
+    const reach = base.radius + radius;
     const x = wrapDelta(pos.x - base.x, WORLD_WIDTH);
     const y = wrapDelta(pos.y - base.y, WORLD_HEIGHT);
     const gap = x * x + y * y - reach * reach;

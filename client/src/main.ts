@@ -509,6 +509,7 @@ function connect(): void {
         performance.now(),
         msg.missiles ?? [],
         msg.beams ?? [],
+        msg.bases ?? [],
       );
       updateUpgradeMenu(msg.player, me?.boosting === true);
     } else if (msg.type === "upgrade-result") {
