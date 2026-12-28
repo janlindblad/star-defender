@@ -11,7 +11,7 @@ function shipOf(game: Game, id: string) {
 }
 
 function clearAsteroids(game: Game): void {
-  (game as any).asteroids.length = 0;
+  game["asteroids"].length = 0;
 }
 
 const redBase = TEAM_BASES.find((base) => base.team === "red")!;
@@ -208,19 +208,24 @@ test("teammates bounce without damaging each other and their colors are visible"
 
 test("the arena has a random number of slow or stationary rotating asteroids", () => {
   const game = new Game();
-  const asteroids = (game as any).asteroids;
+  const asteroids = game["asteroids"];
   const averageCount = (WORLD_WIDTH * WORLD_HEIGHT) / (300 * 300);
   assert.ok(asteroids.length >= Math.floor(averageCount * 0.8) && asteroids.length <= Math.ceil(averageCount * 1.2));
+  assert.equal(asteroids.filter((asteroid) => asteroid.indomitable).length, 1);
   for (const asteroid of asteroids) {
     assert.ok(asteroid.radius >= 28 && asteroid.radius <= 70);
-    assert.ok(Math.hypot(asteroid.vx, asteroid.vy) <= 24);
+    if (asteroid.indomitable) assert.ok(Math.hypot(asteroid.vx, asteroid.vy) > 24);
+    else assert.ok(Math.hypot(asteroid.vx, asteroid.vy) <= 24);
     assert.ok(Math.abs(asteroid.rotationSpeed) >= 0.15);
   }
 
-  const initialAngle = asteroids[0].angle;
-  asteroids[0].rotationSpeed = 0.5;
+  const rotatingAsteroid = asteroids.find((asteroid) => !asteroid.indomitable)!;
+  const initialAngle = rotatingAsteroid.angle;
+  rotatingAsteroid.rotationSpeed = 0.5;
   game.step(0.2);
-  assert.ok(Math.abs(asteroids[0].angle - initialAngle - 0.1) < 1e-10);
+  assert.ok(Math.abs(rotatingAsteroid.angle - initialAngle - 0.1) < 1e-10);
+  const iao = asteroids.find((asteroid) => asteroid.indomitable)!;
+  assert.ok(Math.abs(Math.hypot(iao.vx, iao.vy) - 180) < 1e-9);
 });
 
 test("asteroids are included in nearby snapshots across the world seam", () => {
@@ -230,22 +235,71 @@ test("asteroids are included in nearby snapshots across the world seam", () => {
   const ship = internals.ships.get("a");
   ship.x = 1;
   ship.y = 1;
-  for (const asteroid of internals.asteroids) {
+  const asteroids = game["asteroids"];
+  for (const asteroid of asteroids) {
     asteroid.pos.x = WORLD_WIDTH / 2;
     asteroid.pos.y = WORLD_WIDTH / 2;
   }
-  internals.asteroids[0].pos.x = WORLD_WIDTH - 10;
-  internals.asteroids[0].pos.y = 20;
+  const iao = asteroids.find((object) => object.indomitable)!;
+  const asteroid = asteroids.find((object) => !object.indomitable)!;
+  asteroid.pos.x = WORLD_WIDTH - 10;
+  asteroid.pos.y = 20;
 
-  assert.deepEqual(game.asteroidsFor("a").map((asteroid) => asteroid.id), ["asteroid-0"]);
+  assert.deepEqual(game.asteroidsFor("a").map((object) => object.id), [iao.id, asteroid.id]);
   assert.deepEqual(game.asteroidsFor("missing"), []);
+});
+
+test("the IAO keeps its speed in asteroid collisions using 0.2 restitution", () => {
+  const game = new Game();
+  const asteroids = game["asteroids"];
+  const iao = asteroids.find((asteroid) => asteroid.indomitable)!;
+  const other = asteroids.find((asteroid) => !asteroid.indomitable)!;
+  asteroids.length = 2;
+  iao.pos = { x: WORLD_WIDTH / 2 - 30, y: WORLD_HEIGHT / 2 };
+  other.pos = { x: WORLD_WIDTH / 2 + 29, y: WORLD_HEIGHT / 2 };
+  iao.radius = 30;
+  other.radius = 30;
+  iao.vx = 180;
+  iao.vy = 0;
+  other.vx = 0;
+  other.vy = 0;
+
+  game.step(1 / 120);
+
+  assert.equal(iao.vx, 180);
+  assert.equal(iao.vy, 0);
+  assert.ok(Math.abs(other.vx - 216) < 1e-9, "other asteroid should rebound with restitution 0.2");
+});
+
+test("the IAO keeps its speed in ship collisions using 0.2 restitution", () => {
+  const game = new Game();
+  const asteroids = game["asteroids"];
+  const iao = asteroids.find((asteroid) => asteroid.indomitable)!;
+  asteroids.length = 1;
+  iao.pos = { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 };
+  iao.radius = 30;
+  iao.vx = 180;
+  iao.vy = 0;
+  game.addShip("a", "A", {
+    x: iao.pos.x - iao.radius - 16 + 1,
+    y: iao.pos.y,
+    angle: 0,
+    vx: 300,
+  });
+
+  game.step(1 / 120);
+
+  const ship = (game as any).ships.get("a");
+  assert.equal(iao.vx, 180);
+  assert.equal(iao.vy, 0);
+  assert.ok(Math.abs(ship.vx - 156.2) < 1e-9, "ship rebound should use restitution 0.2");
 });
 
 test("asteroids collide elastically and separate without overlapping", () => {
   const game = new Game();
-  const asteroids = (game as any).asteroids;
-  asteroids.length = 2;
-  const [a, b] = asteroids;
+  const asteroids = game["asteroids"];
+  const [a, b] = asteroids.filter((asteroid) => !asteroid.indomitable);
+  asteroids.splice(0, asteroids.length, a, b);
   a.pos = { x: WORLD_WIDTH / 2 - 50, y: WORLD_HEIGHT / 2 };
   b.pos = { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 };
   a.radius = 30;
@@ -267,8 +321,8 @@ test("asteroids collide elastically and separate without overlapping", () => {
 test("asteroid collisions cannot push an asteroid through a team shield", () => {
   const game = new Game();
   const asteroids = game["asteroids"];
-  asteroids.length = 2;
-  const [inner, outer] = asteroids;
+  const [inner, outer] = asteroids.filter((asteroid) => !asteroid.indomitable);
+  asteroids.splice(0, asteroids.length, inner, outer);
   const radius = 30;
   const reach = TEAM_BASE_RADIUS + radius;
   Object.assign(inner, { pos: { x: redBase.x + reach + 1, y: redBase.y }, radius, vx: 0, vy: 0 });
@@ -285,8 +339,9 @@ test("a ship is pushed out, rebounds, and takes impact damage from an asteroid",
   game.addShip("a", "A");
   const internals = game as any;
   const ship = internals.ships.get("a");
-  internals.asteroids.length = 1;
-  const asteroid = internals.asteroids[0];
+  const asteroids = game["asteroids"];
+  const asteroid = asteroids.find((object) => !object.indomitable)!;
+  asteroids.splice(0, asteroids.length, asteroid);
   asteroid.pos.x = 2000;
   asteroid.pos.y = 2000;
   asteroid.radius = 50;

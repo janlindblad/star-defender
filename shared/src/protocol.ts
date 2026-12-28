@@ -23,6 +23,7 @@ export interface AsteroidState {
   pos: Vec2;
   radius: number;
   angle: number;
+  indomitable: boolean;
 }
 
 export interface InputState {
