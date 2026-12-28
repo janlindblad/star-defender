@@ -14,6 +14,7 @@ import {
   THROTTLE_START,
   TEAM_BASES,
   TEAM_BASE_RADIUS,
+  WEAPON_SWITCH_DELAY,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   nextThrottle,
@@ -1403,33 +1404,92 @@ function addRock(game: Game, x: number, y: number, radius: number): void {
   game["asteroids"].push(rock);
 }
 
-/** Spawns a pilot in the red base, picks a weapon there, then moves it to (x, y). */
+/** Spawns a pilot in the red base, equips a weapon, then moves it to (x, y). */
 function armed(game: Game, id: string, weapon: "cannon" | "laser" | "missile", x: number, y: number): void {
   game.addShip(id, id, { angle: 0 }, "red");
-  assert.equal(game.selectWeapon(id, weapon), undefined);
+  game.selectWeapon(id, weapon);
+  game.step(WEAPON_SWITCH_DELAY);
   const ship = game["ships"].get(id)!;
   ship.x = x;
   ship.y = y;
 }
 
-test("weapons are picked only in the home base, stay picked after respawning, and never fire inside it", () => {
+test("switching weapons in flight blocks firing for the full delay and equips only the latest selection", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  // The world centre is far from every base, whose defenses would otherwise shoot at the pilot.
+  game.addShip("pilot", "Pilot", { x: 2048, y: 2048, angle: 0 }, "red");
+  game.addShip("wingman", "Wingman", { x: 2048, y: 2250, angle: 0 }, "red");
+  const progress = () => game.progressionFor("pilot")!;
+  // Count only the pilot's own rounds; nearby base defenses also fire shots.
+  const rounds = () => [
+    game["shots"].filter((shot) => shot.ownerId === "pilot").length,
+    game.beamsFor("pilot").length,
+    game.missilesFor("pilot").length,
+  ];
+  const tick = 1 / 30;
+
+  assert.equal(progress().weapon, "cannon");
+  game.selectWeapon("pilot", "laser");
+  game.setInput("pilot", firing);
+  game.step(WEAPON_SWITCH_DELAY - tick);
+  assert.equal(progress().weapon, "cannon");
+  assert.equal(progress().pendingWeapon, "laser");
+  assert.deepEqual(rounds(), [0, 0, 0]);
+  game.selectWeapon("pilot", "laser"); // Re-selecting the pending slot does not reset the delay.
+  game.step(tick);
+  assert.equal(progress().weapon, "laser");
+  assert.equal(progress().pendingWeapon, undefined);
+  assert.deepEqual(rounds(), [0, 0, 0]);
+  game.step(tick);
+  assert.deepEqual(rounds(), [0, 1, 0]);
+
+  game.selectWeapon("pilot", "cannon");
+  game.step(WEAPON_SWITCH_DELAY - tick);
+  assert.deepEqual(rounds(), [0, 0, 0], "the outgoing laser stops as soon as switching starts");
+  game.selectWeapon("pilot", "missile");
+  game.step(tick);
+  assert.equal(progress().weapon, "laser");
+  assert.equal(progress().pendingWeapon, "missile");
+  assert.deepEqual(rounds(), [0, 0, 0]);
+  game.step(WEAPON_SWITCH_DELAY - tick);
+  game.step(tick);
+  assert.deepEqual(rounds(), [0, 0, 1]);
+  assert.equal(progress().missiles, 9);
+
+  game.selectWeapon("pilot", "cannon");
+  game.step(WEAPON_SWITCH_DELAY);
+  game.selectWeapon("pilot", "cannon"); // Selecting the active slot does not stall firing.
+  game.step(tick);
+  assert.deepEqual(rounds(), [1, 0, 1], "switching does not remove an already launched missile");
+  assert.equal(progress().missiles, 9);
+  assert.equal(game.progressionFor("wingman")?.weapon, "cannon");
+});
+
+test("weapons stay offline in the home base and interrupted switches do not survive death", () => {
   const game = new Game();
   clearAsteroids(game);
   game.addShip("pilot", "Pilot", { angle: 0 }, "red");
   for (const weapon of ["cannon", "laser", "missile"] as const) {
-    assert.equal(game.selectWeapon("pilot", weapon), undefined);
+    game.selectWeapon("pilot", weapon);
     game.setInput("pilot", firing);
+    game.step(WEAPON_SWITCH_DELAY);
     game.step(1 / 30);
+    assert.equal(game.progressionFor("pilot")?.weapon, weapon);
     assert.deepEqual([game["shots"].length, game["missiles"].length, game["beams"].length], [0, 0, 0], weapon);
   }
   assert.equal(game.progressionFor("pilot")?.missiles, 10);
 
   const ship = game["ships"].get("pilot")!;
   ship.x = redBase.x + TEAM_BASE_RADIUS + 100;
-  assert.equal(game.selectWeapon("pilot", "laser"), "outside-base");
-  game["damage"](ship, ship.hp);
+  game.selectWeapon("pilot", "laser");
+  game["damage"](ship, ship.hp + ship.armor + ship.armorThreshold);
+  assert.equal(ship.hp, 0);
+  game.selectWeapon("pilot", "cannon");
   game.step(4);
+  assert.ok(ship.hp > 0);
   assert.equal(game.progressionFor("pilot")?.weapon, "missile");
+  assert.equal(game.progressionFor("pilot")?.pendingWeapon, undefined);
 });
 
 test("the home base repairs hit points over time and restocks missiles", () => {

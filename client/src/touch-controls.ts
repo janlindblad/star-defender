@@ -1,3 +1,4 @@
+import { WEAPON_DEFINITIONS, WEAPON_SLOTS, type WeaponType } from "@star-defender/shared";
 import type { HoldTracker, TouchAction } from "./hold-tracker";
 
 interface ControlSpec {
@@ -21,7 +22,13 @@ const CONTROLS: ControlSpec[] = [
  * Buttons are hold-to-activate: they stay active while a finger (or the mouse) is down on them,
  * and release when it lifts, is cancelled, or the pointer capture is lost.
  */
-export function mountTouchControls(containers: Iterable<HTMLElement>, holds: HoldTracker, onChange: () => void): void {
+export function mountTouchControls(
+  containers: Iterable<HTMLElement>,
+  holds: HoldTracker,
+  onChange: () => void,
+  onWeapon: (weapon: WeaponType) => void,
+): { weapon: WeaponType; button: HTMLButtonElement }[] {
+  const weaponButtons: { weapon: WeaponType; button: HTMLButtonElement }[] = [];
   for (const container of containers) {
     container.classList.add("touch-controls");
     for (const spec of CONTROLS) {
@@ -55,12 +62,29 @@ export function mountTouchControls(containers: Iterable<HTMLElement>, holds: Hol
       button.addEventListener("contextmenu", (e) => e.preventDefault());
       container.append(button);
     }
+    for (const [index, weapon] of WEAPON_SLOTS.entries()) {
+      const { label, description } = WEAPON_DEFINITIONS[weapon];
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "touch-button touch-weapon";
+      button.append(String(index + 1), document.createElement("br"), label);
+      button.title = description;
+      button.setAttribute("aria-pressed", "false");
+      button.disabled = true;
+      button.addEventListener("click", (event) => {
+        if (event.detail > 0) button.blur();
+        onWeapon(weapon);
+      });
+      container.append(button);
+      weaponButtons.push({ weapon, button });
+    }
   }
+  return weaponButtons;
 }
 
 /** Highlights the buttons whose action is currently held. */
 export function showHeldControls(holds: HoldTracker): void {
-  for (const button of document.querySelectorAll<HTMLButtonElement>(".touch-button")) {
+  for (const button of document.querySelectorAll<HTMLButtonElement>(".touch-button[data-action]")) {
     button.classList.toggle("active", holds.isHeld(button.dataset.action as TouchAction));
   }
 }

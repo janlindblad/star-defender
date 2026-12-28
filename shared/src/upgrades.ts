@@ -32,8 +32,9 @@ export interface PlayerProgression {
   asteroidPoints: number;
   upgrades: UpgradeRanks;
   inBase: boolean;
-  /** The weapon chosen in the home base; kept for the rest of the game. */
+  /** The last equipped weapon; cannot fire while a switch is pending. */
   weapon: WeaponType;
+  pendingWeapon?: WeaponType;
   /** Missiles left to fire. */
   missiles: number;
   /** Booster charge from 0 (empty) to 1 (ready). */

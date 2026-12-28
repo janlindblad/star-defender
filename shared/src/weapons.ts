@@ -15,6 +15,8 @@ export const WEAPON_DEFINITIONS = {
 export type WeaponType = keyof typeof WEAPON_DEFINITIONS;
 
 export const DEFAULT_WEAPON: WeaponType = "cannon";
+export const WEAPON_SLOTS = ["cannon", "laser", "missile"] as const satisfies readonly WeaponType[];
+export const WEAPON_SWITCH_DELAY = 0.35; // s
 
 /** Total length of a laser beam, including its bounces: about a screen width. */
 export const LASER_RANGE = VIEW_SIZE;

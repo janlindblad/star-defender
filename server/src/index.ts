@@ -120,13 +120,7 @@ wss.on("connection", (ws) => {
           : { type: "refund-result", attribute: msg.attribute, success: true },
       );
     } else if (msg.type === "weapon" && players.has(id)) {
-      const reason = game.selectWeapon(id, msg.weapon);
-      send(
-        ws,
-        reason
-          ? { type: "weapon-result", weapon: msg.weapon, success: false, reason }
-          : { type: "weapon-result", weapon: msg.weapon, success: true },
-      );
+      game.selectWeapon(id, msg.weapon);
     } else if (msg.type === "input" && players.has(id)) {
       const { thrust, turn, fire, boost, aimOffset, steer } = msg;
       const input: InputState = { thrust, turn, fire, boost, aimOffset, steer };
