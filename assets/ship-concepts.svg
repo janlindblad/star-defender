@@ -1,10 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1100" viewBox="0 0 1600 1100" fill="none">
   <defs>
     <style>
-      .team-panel { fill: var(--team-color, #35D1FF); }
       .team-plate { fill: url(#teamArmor); }
-      .team-plate-light { fill: url(#teamArmorLight); }
-      .team-plate-dark { fill: url(#teamArmorDark); }
     </style>
     <linearGradient id="space" x1="0" y1="0" x2="1600" y2="1100" gradientUnits="userSpaceOnUse">
       <stop stop-color="#08111F"/>
@@ -19,16 +16,6 @@
       <stop stop-color="var(--team-color, #35D1FF)" stop-opacity=".88"/>
       <stop offset=".48" stop-color="var(--team-color, #35D1FF)"/>
       <stop offset="1" stop-color="var(--team-color, #35D1FF)" stop-opacity=".68"/>
-    </linearGradient>
-    <linearGradient id="teamArmorLight" x1="0" y1="0" x2="0" y2="1">
-      <stop stop-color="var(--team-color, #35D1FF)" stop-opacity=".96"/>
-      <stop offset=".5" stop-color="var(--team-color, #35D1FF)"/>
-      <stop offset="1" stop-color="var(--team-color, #35D1FF)" stop-opacity=".82"/>
-    </linearGradient>
-    <linearGradient id="teamArmorDark" x1="0" y1="0" x2="0" y2="1">
-      <stop stop-color="var(--team-color, #35D1FF)" stop-opacity=".64"/>
-      <stop offset=".52" stop-color="var(--team-color, #35D1FF)" stop-opacity=".84"/>
-      <stop offset="1" stop-color="var(--team-color, #35D1FF)" stop-opacity=".52"/>
     </linearGradient>
     <linearGradient id="blueSteel" x1="0" y1="0" x2="0" y2="1">
       <stop stop-color="#B3D8ED"/>
@@ -78,14 +65,6 @@
     <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
       <path d="M40 0H0V40" stroke="#90A8C0" stroke-opacity=".055"/>
     </pattern>
-    <clipPath id="ship-body-clip" clipPathUnits="userSpaceOnUse">
-      <path d="M170 88 242 66h213c35 0 62 4 80 10v58c-18 6-45 10-80 10H242l-72-22z"/>
-      <path d="m535 76 115-20 297 49-297 49-115-20z"/>
-      <path d="m566 80 46-41 69 21-31 22zM566 130l46 41 69-21-31-22z"/>
-      <path d="m355 73 49-24 112 18-38 12zM355 137l49 24 112-18-38-12z"/>
-      <path d="m247 79 82-33 86 13-43 35zM247 127l82 33 86-13-43-35z"/>
-      <path d="M148 70 245 45l86 19-16 31-167 15zM148 136l97 25 86-19-16-31-167-15z"/>
-    </clipPath>
   </defs>
 
   <path fill="url(#space)" d="M0 0h1600v1100H0z"/>
@@ -107,40 +86,37 @@
   <g transform="translate(176 350) scale(1 2)">
     <ellipse cx="137" cy="68" rx="70" ry="25" fill="#1472BA" opacity=".22" filter="url(#softGlow)"/>
     <ellipse cx="137" cy="144" rx="70" ry="25" fill="#1472BA" opacity=".22" filter="url(#softGlow)"/>
-    <path d="M148 70 245 45l86 19-16 31-167 15zM148 136l97 25 86-19-16-31-167-15z" class="team-plate" stroke="#9CB0C4" stroke-opacity=".6"/>
-    <path d="m193 74 42-19 57 13-27 21zM193 132l42 19 57-13-27-21z" class="team-plate-light" opacity=".85"/>
-    <path d="m247 79 82-33 86 13-43 35zM247 127l82 33 86-13-43-35z" class="team-plate-dark" stroke="#7D94AA" stroke-opacity=".75"/>
-    <path d="M105 64 135 50 219 59 258 72v17l-39 13-84 10-30-14zM105 150 135 164 219 155l39-13v-17l-39-13-84-10-30 14z" class="team-plate-dark" stroke="#A7B8C8" stroke-opacity=".8" stroke-width="2"/>
-    <path d="M135 56 216 64l28 10v12l-28 9-81 9-20-10V66zM135 158l81-8 28-10v-12l-28-9-81-9-20 10v28z" class="team-plate" stroke="#879BAE" stroke-opacity=".65"/>
-    <path d="M172 61 216 65l20 7v5h-64zM172 153l44-4 20-7v-5h-64z" class="team-panel" opacity=".9"/>
+    <path d="M148 70 245 45l86 19-16 31-167 15zM148 136l97 25 86-19-16-31-167-15z" fill="#465B72" stroke="#9CB0C4" stroke-opacity=".6"/>
+    <path d="m193 74 42-19 57 13-27 21zM193 132l42 19 57-13-27-21z" fill="#9DB2C7" opacity=".65"/>
+    <path d="m247 79 82-33 86 13-43 35zM247 127l82 33 86-13-43-35z" fill="#33465C" stroke="#7D94AA" stroke-opacity=".75"/>
+    <path d="M105 64 135 50 219 59 258 72v17l-39 13-84 10-30-14zM105 150 135 164 219 155l39-13v-17l-39-13-84-10-30 14z" fill="#283A50" stroke="#A7B8C8" stroke-opacity=".8" stroke-width="2"/>
+    <path d="M135 56 216 64l28 10v12l-28 9-81 9-20-10V66zM135 158l81-8 28-10v-12l-28-9-81-9-20 10v28z" fill="#53697F" stroke="#879BAE" stroke-opacity=".65"/>
     <path d="M107 67h15v19h-15zM107 127h15v19h-15z" fill="#111D2A" stroke="#BBC9D6" stroke-width="2"/>
     <ellipse cx="109" cy="76.5" rx="5" ry="6.5" fill="url(#glowBlue)"/>
     <ellipse cx="109" cy="136.5" rx="5" ry="6.5" fill="url(#glowBlue)"/>
-    <path d="M170 88 242 66h213c35 0 62 4 80 10v58c-18 6-45 10-80 10H242l-72-22z" class="team-plate-light" stroke="#D3E1EE" stroke-opacity=".65" stroke-width="2"/>
-    <path d="m535 76 115-20 297 49-297 49-115-20z" class="team-plate-light" stroke="#EFF6FC" stroke-opacity=".8" stroke-width="2"/>
-    <path d="M258 72 242 66h213q39 0 80 10l77-37 69 21-31-4 297 49-297 49 31-4-69 21-77-37q-41 10-80 10H242l16-6z" fill="none" stroke="var(--team-color, #35D1FF)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#ship-body-clip)"/>
-    <path d="M650 56 947 105 650 154" fill="none" stroke="var(--team-color, #35D1FF)" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#ship-body-clip)"/>
+    <path d="M170 88 242 66h213c35 0 62 4 80 10v58c-18 6-45 10-80 10H242l-72-22z" fill="url(#steel)" stroke="#D3E1EE" stroke-opacity=".65" stroke-width="2"/>
+    <path d="m535 76 115-20 297 49-297 49-115-20z" fill="url(#ramA)" stroke="#EFF6FC" stroke-opacity=".8" stroke-width="2"/>
     <path d="m548 76 102-18 246 47" stroke="#F4F8FC" stroke-opacity=".45" stroke-width="2"/>
     <path d="m548 134 102 18 246-47" stroke="#243449" stroke-opacity=".55" stroke-width="3"/>
-    <path d="M164 84h27l16 21-16 21h-27z" class="team-plate-dark" stroke="#A3B4C4" stroke-opacity=".75" stroke-width="2"/>
-    <path d="M170 89h13l12 16h-25zM170 121h13l12-16h-25z" class="team-plate-light" opacity=".8"/>
+    <path d="M164 84h27l16 21-16 21h-27z" fill="#43576D" stroke="#A3B4C4" stroke-opacity=".75" stroke-width="2"/>
+    <path d="M170 89h13l12 16h-25zM170 121h13l12-16h-25z" fill="#60758A" opacity=".8"/>
     <path d="M190 105h286" stroke="#DDE8F0" stroke-opacity=".45" stroke-width="2"/>
     <path d="M219 91h186M219 119h186" stroke="#52677D" stroke-opacity=".6" stroke-width="2"/>
-    <path d="m566 80 46-41 69 21-31 22zM566 130l46 41 69-21-31-22z" class="team-plate-dark" stroke="#A8BCCF" stroke-opacity=".72"/>
-    <path d="m355 73 49-24 112 18-38 12zM355 137l49 24 112-18-38-12z" class="team-plate-light" stroke="#B7C7D5" stroke-opacity=".55"/>
+    <path d="m566 80 46-41 69 21-31 22zM566 130l46 41 69-21-31-22z" class="team-plate" stroke="#A8BCCF" stroke-opacity=".72"/>
+    <path d="m355 73 49-24 112 18-38 12zM355 137l49 24 112-18-38-12z" class="team-plate" stroke="#B7C7D5" stroke-opacity=".55"/>
     <path d="m442 68 59 0 28 13-14 9h-57l-16-9z" fill="#19384D" stroke="#A6D8E9" stroke-width="2"/>
     <path d="m453 70 42 0 17 8h-50z" fill="#9FEAFF" opacity=".62"/>
     <path d="M270 70v68M520 70v68" stroke="#34475C" stroke-opacity=".65" stroke-width="2"/>
     <path d="M273 76v10M273 128v7M513 77v8M513 128v8" stroke="#E0EAF2" stroke-opacity=".7" stroke-width="2"/>
     <circle cx="294" cy="76" r="2" fill="#25364A"/><circle cx="294" cy="134" r="2" fill="#25364A"/>
     <circle cx="495" cy="75" r="2" fill="#25364A"/><circle cx="495" cy="137" r="2" fill="#25364A"/>
-    <path d="M340 99h60v14h-60z" class="team-plate-dark" stroke="#394B61" stroke-width="2"/>
+    <path d="M340 99h60v14h-60z" fill="#52677D" stroke="#394B61" stroke-width="2"/>
     <path d="M347 103h45M347 109h45" stroke="#AEBECC" stroke-opacity=".55" stroke-width="2"/>
     <path d="M200 105h335" stroke="#DCE8F2" stroke-opacity=".6" stroke-width="2"/>
     <path d="M304 88h82v13h-82z" fill="#B9E6F5" opacity=".8"/>
     <path d="m433 91 56-3 15 7-71 2z" fill="#18283A" opacity=".75"/>
     <path d="M235 111h98" stroke="#3B5066" stroke-width="5"/>
-    <path d="m374 75 62 0 18 7-18 7h-62l12-7zM374 135h62l18-7-18-7h-62l12 7z" class="team-panel" opacity=".95"/>
+    <path d="m374 75 62 0 18 7-18 7h-62l12-7zM374 135h62l18-7-18-7h-62l12 7z" fill="#72879A" opacity=".95"/>
     <!-- Paired autocannon turrets on the forward fin mounts -->
     <path d="M570 67h35v13h-35zM570 130h35v13h-35z" fill="#26394D" stroke="#C1CED9" stroke-width="2"/>
     <path d="M577 63h19v10h-19zM577 137h19v10h-19z" fill="#778B9D" stroke="#D3DDE5" stroke-width="2"/>
@@ -174,8 +150,8 @@
     <text x="1160" y="583" fill="#91A4BA" font-size="14">Armored rotating midship missile turret</text>
     <text x="1160" y="619" fill="#91B9DC" font-size="12" letter-spacing="1.5">03 / FIN-MOUNTED WEAPONS</text>
     <text x="1160" y="640" fill="#91A4BA" font-size="14">Paired laser and gun turrets</text>
-    <text x="1160" y="680" fill="#35D1FF" font-size="12" letter-spacing="1.5">TEAM-COLOR ARMOR PLATING</text>
-    <text x="1160" y="701" fill="#91A4BA" font-size="13">Gray hull plates match the player's team</text>
+    <text x="1160" y="680" fill="#35D1FF" font-size="12" letter-spacing="1.5">TEAM-COLOR FIN PLATES</text>
+    <text x="1160" y="701" fill="#91A4BA" font-size="13">Raised weapon-mount plates identify the team</text>
   </g>
 
   <text x="64" y="1062" fill="#667C93" font-family="Arial, sans-serif" font-size="12" letter-spacing="1.2">SIDE PROFILE · FRONT RAM / CENTRAL BODY / REAR ENGINES</text>
