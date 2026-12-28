@@ -8,6 +8,7 @@ import {
   TEAM_BASES,
   TEAM_COLORS,
   VIEW_SIZE,
+  MAX_SPEED,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   explosionCenter,
@@ -41,9 +42,10 @@ function hash(x: number, y: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-function hpColor(hp: number): string {
-  if (hp >= 25) return "#4f8";
-  if (hp > 10) return "#fd3";
+function hpColor(hp: number, maxHp: number): string {
+  const fraction = hp / maxHp;
+  if (fraction >= 0.25) return "#4f8";
+  if (fraction > 0.1) return "#fd3";
   return "#f44";
 }
 
@@ -66,6 +68,11 @@ function interpolate(a: ShipState, b: ShipState, t: number): ShipState {
     team: b.team,
     hp: b.hp,
     pos: interpolatePosition(a.pos, b.pos, t),
+    velocity: {
+      x: a.velocity.x + (b.velocity.x - a.velocity.x) * t,
+      y: a.velocity.y + (b.velocity.y - a.velocity.y) * t,
+    },
+    maxHp: b.maxHp,
     angle: lerpAngle(a.angle, b.angle, t),
     aimAngle: lerpAngle(a.aimAngle ?? a.angle, b.aimAngle ?? b.angle, t),
   };
@@ -94,6 +101,8 @@ export class Renderer {
   private timeline = new SnapshotTimeline();
   /** Show timing diagnostics in the HUD (`?debug` in the URL). */
   private debug = new URLSearchParams(location.search).has("debug");
+  private trailLength = 0;
+  private lastFrameTime: number | undefined;
   playerCount = 0;
   /** Rendered frames per second, averaged over about half a second. */
   private fps = 0;
@@ -122,9 +131,18 @@ export class Renderer {
       shots: new Map(shots.map((shot) => [shot.id, shot])),
     });
     if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
-    // An explosion is reported on every update while it lasts; remember when it started, on the smoothed timeline.
+    // An effect is reported on every update while it lasts; remember when it started, on the smoothed timeline.
+    // (Defaults cover a server that predates effect kinds: it only sent ship explosions.)
     for (const e of explosions) {
-      if (!this.explosions.has(e.id)) this.explosions.set(e.id, { ...e, start: time - e.age });
+      if (!this.explosions.has(e.id)) {
+        this.explosions.set(e.id, {
+          ...e,
+          kind: e.kind ?? "ship",
+          size: e.size ?? SHIP_RADIUS,
+          team: e.team ?? null,
+          start: time - e.age,
+        });
+      }
     }
   }
 
@@ -132,6 +150,8 @@ export class Renderer {
     this.snapshots = [];
     this.explosions.clear();
     this.timeline.reset();
+    this.trailLength = 0;
+    this.lastFrameTime = undefined;
   }
 
   private sample(now: number): {
@@ -185,7 +205,7 @@ export class Renderer {
     }
   }
 
-  draw(myId: string, localAim: number | undefined, now = performance.now()): void {
+  draw(myId: string, now = performance.now(), thrusting = false, localAim?: number): void {
     this.countFrame(now);
     const { ctx, canvas } = this;
     const dpr = window.devicePixelRatio || 1;
@@ -202,7 +222,12 @@ export class Renderer {
     const { ships, asteroids, shots, time } = this.sample(now);
     const me = ships.find((s) => s.id === myId);
     if (!me) return;
-
+    const dt = this.lastFrameTime === undefined ? 0 : Math.min((now - this.lastFrameTime) / 1000, 0.1);
+    this.lastFrameTime = now;
+    const speed = Math.hypot(me.velocity.x, me.velocity.y);
+    const targetTrailLength = thrusting ? 20 + (Math.min(speed / MAX_SPEED, 1) * 120) : 0;
+    const easing = 1 - Math.exp(-dt / (thrusting ? 0.28 : 0.22));
+    this.trailLength += (targetTrailLength - this.trailLength) * easing;
     // Fit the square logical viewport into the window, centered on the player's ship.
     const scale = (Math.min(cssW, cssH) / VIEW_SIZE) * dpr;
     ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
@@ -220,7 +245,9 @@ export class Renderer {
       if (iao) this.drawDebugLineToIao(iao, cam.x, cam.y);
     }
     for (const asteroid of asteroids) this.drawAsteroid(asteroid, cam.x, cam.y);
-    for (const s of ships) this.drawShip(s, cam.x, cam.y, s === me ? localAim : undefined);
+    for (const s of ships) {
+      this.drawShip(s, cam.x, cam.y, s === me ? this.trailLength : 0, s === me ? localAim : undefined);
+    }
     ctx.fillStyle = "#fff";
     for (const { pos } of shots) {
       ctx.beginPath();
@@ -234,7 +261,7 @@ export class Renderer {
   private drawExplosions(time: number, camX: number, camY: number): void {
     for (const [id, e] of this.explosions) {
       const age = time - e.start;
-      if (age >= EXPLOSION_DURATION_MS) {
+      if (age >= EXPLOSION_DURATION_MS[e.kind]) {
         this.explosions.delete(id);
         continue;
       }
@@ -244,7 +271,7 @@ export class Renderer {
       const y = wrapDelta(center.y - camY, WORLD_HEIGHT);
       const reach = VIEW_SIZE / 2 + EXPLOSION_REACH;
       if (Math.abs(x) > reach || Math.abs(y) > reach) continue;
-      drawExplosion(this.ctx, id, e.team, age, x, y);
+      drawExplosion(this.ctx, e, age, x, y);
     }
   }
 
@@ -325,7 +352,7 @@ export class Renderer {
     }
   }
 
-  private drawShip(s: ShipState, camX: number, camY: number, localAim: number | undefined): void {
+  private drawShip(s: ShipState, camX: number, camY: number, trailLength: number, localAim?: number): void {
     if (s.hp <= 0) return; // destroyed; only the owner still receives it, for the camera position
     const { ctx } = this;
     // Position relative to the camera along the shortest wrapped path.
@@ -334,6 +361,7 @@ export class Renderer {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(s.angle);
+    if (trailLength > 1) this.drawPlasmaTrail(trailLength);
     const sprite = shipSprite(s.team);
     if (sprite) {
       ctx.imageSmoothingQuality = "high";
@@ -359,9 +387,14 @@ export class Renderer {
     }
     ctx.restore();
 
-    ctx.fillStyle = "#fff";
+    // Name in the team's color, with a thin dark outline to stay readable over asteroids and bases.
     ctx.font = "13px system-ui, sans-serif";
     ctx.textAlign = "center";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(0,0,0,0.75)";
+    ctx.strokeText(s.name, x, y - SHIP_RADIUS - 20);
+    ctx.fillStyle = TEAM_COLORS[s.team];
     ctx.fillText(s.name, x, y - SHIP_RADIUS - 20);
 
     // Hit point bar under the name.
@@ -371,8 +404,8 @@ export class Renderer {
     const barY = y - SHIP_RADIUS - 15;
     ctx.fillStyle = "rgba(0,0,0,0.6)";
     ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
-    ctx.fillStyle = hpColor(s.hp);
-    ctx.fillRect(barX, barY, (barW * s.hp) / MAX_HP, barH);
+    ctx.fillStyle = hpColor(s.hp, s.maxHp);
+    ctx.fillRect(barX, barY, (barW * s.hp) / s.maxHp, barH);
   }
 
   private drawAsteroid(asteroid: AsteroidState, camX: number, camY: number): void {
@@ -412,6 +445,43 @@ export class Renderer {
     }
   }
 
+  private drawPlasmaTrail(length: number): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = Math.min(0.85, 0.2 + length / 150);
+    const mergeX = -30;
+    const farX = -Math.max(length, 35);
+    const spread = Math.max(4, length * 0.09);
+    const plume = ctx.createLinearGradient(farX, 0, -7, 0);
+    plume.addColorStop(0, "rgba(35,120,255,0)");
+    plume.addColorStop(0.3, "rgba(36,190,255,0.42)");
+    plume.addColorStop(0.72, "rgba(98,239,255,0.8)");
+    plume.addColorStop(1, "rgba(224,255,255,0.95)");
+
+    // Smooth engine jets blend into a straight wake behind the ship.
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(-8, side * 2.5);
+      ctx.bezierCurveTo(-16, side * 3, -23, side * 6, mergeX, side * 5);
+      ctx.quadraticCurveTo(mergeX + 2, side * 2, mergeX, 0);
+      ctx.quadraticCurveTo(-19, side * 1.5, -8, side * 4.5);
+      ctx.closePath();
+      ctx.fillStyle = plume;
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(mergeX, -3);
+    ctx.quadraticCurveTo(farX * 0.42, -spread, farX, 0);
+    ctx.quadraticCurveTo(farX * 0.42, spread, mergeX, 3);
+    ctx.quadraticCurveTo(mergeX + 5, 0, mergeX, -3);
+    ctx.closePath();
+    ctx.fillStyle = plume;
+    ctx.fill();
+    ctx.restore();
+  }
+
   private drawHud(me: ShipState): void {
     const { ctx } = this;
     ctx.fillStyle = "rgba(255,255,255,0.8)";
@@ -420,7 +490,7 @@ export class Renderer {
     ctx.fillText(`x ${Math.round(me.pos.x)}  y ${Math.round(me.pos.y)}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 22);
     ctx.fillText(`${Math.round(this.fps)} fps`, -VIEW_SIZE / 2 + 160, -VIEW_SIZE / 2 + 22);
     ctx.fillText(`ships in view ${this.playerCount}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 42);
-    ctx.fillText(`hp ${me.hp}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 62);
+    ctx.fillText(`hp ${me.hp} / ${me.maxHp}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 62);
     if (this.debug) {
       ctx.fillText(
         `delay ${Math.round(this.timeline.delayMs)} ms  jitter ${Math.round(this.timeline.jitterMs)} ms`,

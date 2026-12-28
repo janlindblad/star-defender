@@ -24,8 +24,14 @@ export const TEAM_BASES = teams.map((team, index) => {
 export const VIEW_SIZE = 900;
 
 export const TICK_RATE = 30;
+export const MAX_SPEED = 500;
 
-export const MAX_HP = 100;
+export const MAX_HP = 25;
+export const SHIP_THRUST = 100;
+export const SHIP_TURN_RATE = 0.875;
+export const SHIP_MAX_SPEED = 125;
+export const SHOT_FIRE_RATE = 0.25;
+export const SHOT_DAMAGE = 5;
 
 /** Wraps a coordinate into [0, size). */
 export function wrap(value: number, size: number): number {

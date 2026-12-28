@@ -2,9 +2,13 @@ import {
   SERVER_PORT,
   DEFAULT_TEAM,
   TEAM_COLORS,
+  UPGRADE_DEFINITIONS,
   isTeamColor,
+  isUpgradeAttribute,
+  upgradeValue,
   type ClientMessage,
   type InputState,
+  type PlayerProgression,
   type ServerMessage,
   type TeamColor,
 } from "@star-defender/shared";
@@ -21,6 +25,10 @@ const teamStatus = document.getElementById("team-status") as HTMLElement;
 const leaveButton = document.getElementById("leave") as HTMLButtonElement;
 const lockButton = document.getElementById("lock-pointer") as HTMLButtonElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
+const upgradeToggle = document.getElementById("upgrade-toggle") as HTMLButtonElement;
+const upgradePanel = document.getElementById("upgrade-panel") as HTMLDivElement;
+const upgradePoints = document.getElementById("upgrade-points") as HTMLSpanElement;
+const upgradeStatus = document.getElementById("upgrade-status") as HTMLDivElement;
 
 const NAME_KEY = "star-defender.pilot-name";
 const TEAM_KEY = "star-defender.team";
@@ -106,6 +114,8 @@ let lastSent: InputState | undefined;
 let returningToLobby = false;
 let pendingJoin: Extract<ClientMessage, { type: "join" }> | undefined;
 let reconnectTimer: number | undefined;
+let playerProgression: PlayerProgression | undefined;
+let upgradeMenuOpen = false;
 
 /**
  * host:port of the game server: `?server=host:port` from an invite link, else the dev
@@ -154,6 +164,16 @@ const CONTROL_KEYS = new Set([
   "ArrowUp", "ArrowLeft", "ArrowRight", "ArrowDown", "KeyW", "KeyA", "KeyD", "Space", "KeyX", "KeyZ",
 ]);
 window.addEventListener("keydown", (e) => {
+  if (e.code === "Escape" && upgradeMenuOpen) {
+    setUpgradeMenuOpen(false);
+    return;
+  }
+  if (e.code === "KeyB" && myId && playerProgression?.inBase) {
+    e.preventDefault();
+    if (!e.repeat) setUpgradeMenuOpen(!upgradeMenuOpen);
+    return;
+  }
+  if (upgradeMenuOpen) return;
   if (!myId || !CONTROL_KEYS.has(e.code)) return;
   if (e.code === "Space" && e.target instanceof HTMLButtonElement) return;
   e.preventDefault();
@@ -178,11 +198,11 @@ window.addEventListener("blur", () => {
 });
 
 canvas.addEventListener("pointermove", (e) => {
-  if (myId && e.pointerType === "mouse") aim.move(e.movementX, e.movementY, e.timeStamp);
+  if (myId && !upgradeMenuOpen && e.pointerType === "mouse") aim.move(e.movementX, e.movementY, e.timeStamp);
 });
 canvas.addEventListener("pointerleave", () => aim.resetMotion());
 canvas.addEventListener("pointerdown", (e) => {
-  if (!myId || e.pointerType !== "mouse" || e.button !== 0) return;
+  if (!myId || upgradeMenuOpen || e.pointerType !== "mouse" || e.button !== 0) return;
   e.preventDefault();
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   mouseFire = true;
@@ -224,6 +244,8 @@ document.addEventListener("pointerlockchange", () => {
 
 function showLogin(message: string): void {
   myId = undefined;
+  playerProgression = undefined;
+  setUpgradeMenuOpen(false);
   lastSent = undefined;
   keys.clear();
   mouseFire = false;
@@ -238,6 +260,62 @@ function showLogin(message: string): void {
   lockButton.classList.add("hidden");
   teamPicker.disabled = false;
   nameInput.focus();
+}
+
+function setUpgradeMenuOpen(open: boolean): void {
+  upgradeMenuOpen = open && playerProgression?.inBase === true;
+  upgradePanel.classList.toggle("hidden", !upgradeMenuOpen);
+  if (upgradeMenuOpen) {
+    upgradeStatus.textContent = "";
+    keys.clear();
+    mouseFire = false;
+    aim.resetMotion();
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    sendInput();
+  }
+}
+
+function updateUpgradeMenu(progress: PlayerProgression): void {
+  playerProgression = progress;
+  upgradeToggle.classList.toggle("hidden", !progress.inBase);
+  if (!progress.inBase) setUpgradeMenuOpen(false);
+  upgradePoints.textContent = String(progress.skillPoints);
+  for (const [attribute, definition] of Object.entries(UPGRADE_DEFINITIONS)) {
+    if (!isUpgradeAttribute(attribute)) continue;
+    const key = attribute;
+    const rank = progress.upgrades[key];
+    const value = upgradeValue(key, rank);
+    const valueText = Number(value.toFixed(2)).toString();
+    const row = document.querySelector<HTMLElement>(`[data-upgrade-row="${key}"]`)!;
+    row.querySelector("strong")!.textContent = definition.label;
+    row.querySelector<HTMLElement>(".upgrade-description")!.textContent = definition.description;
+    row.querySelector<HTMLElement>(".upgrade-value")!.textContent = `${valueText} ${definition.unit}`;
+    row.querySelector<HTMLElement>(".upgrade-rank")!.textContent = `Rank ${rank}`;
+    const button = row.querySelector<HTMLButtonElement>("button")!;
+    button.disabled = !progress.inBase || progress.skillPoints < 1;
+    button.textContent = "Upgrade (1 point)";
+    const refundButton = row.querySelector<HTMLButtonElement>("[data-refund]")!;
+    refundButton.disabled = !progress.inBase || rank === 0;
+  }
+}
+
+upgradeToggle.addEventListener("click", () => setUpgradeMenuOpen(!upgradeMenuOpen));
+document.getElementById("upgrade-close")!.addEventListener("click", () => setUpgradeMenuOpen(false));
+for (const button of upgradePanel.querySelectorAll<HTMLButtonElement>("[data-upgrade]")) {
+  button.addEventListener("click", () => {
+    const attribute = button.dataset.upgrade;
+    if (!ws || ws.readyState !== WebSocket.OPEN || !isUpgradeAttribute(attribute)) return;
+    const msg: ClientMessage = { type: "upgrade", attribute };
+    ws.send(JSON.stringify(msg));
+  });
+}
+for (const button of upgradePanel.querySelectorAll<HTMLButtonElement>("[data-refund]")) {
+  button.addEventListener("click", () => {
+    const attribute = button.dataset.refund;
+    if (!ws || ws.readyState !== WebSocket.OPEN || !isUpgradeAttribute(attribute)) return;
+    const msg: ClientMessage = { type: "refund", attribute };
+    ws.send(JSON.stringify(msg));
+  });
 }
 
 leaveButton.addEventListener("click", () => {
@@ -296,6 +374,19 @@ function connect(): void {
       renderer.respawnIn = msg.respawnIn;
       // A server that predates explosions omits the field.
       renderer.pushSnapshot(msg.ships, msg.asteroids, msg.shots, msg.explosions ?? [], msg.time);
+      updateUpgradeMenu(msg.player);
+    } else if (msg.type === "upgrade-result") {
+      upgradeStatus.textContent = msg.success
+        ? ""
+        : msg.reason === "outside-base"
+          ? "Upgrades are only available inside your team base."
+          : "You have no skillpoints remaining.";
+    } else if (msg.type === "refund-result") {
+      upgradeStatus.textContent = msg.success
+        ? ""
+        : msg.reason === "outside-base"
+          ? "Refunds are only available inside your team base."
+          : "That attribute has no ranks to refund.";
     }
   });
   socket.addEventListener("close", () => {
@@ -318,7 +409,7 @@ connect();
 function frame(): void {
   if (myId) {
     if (lastSent?.aimAngle !== aim.angle) sendInput();
-    renderer.draw(myId, aim.angle);
+    renderer.draw(myId, performance.now(), keys.has("ArrowUp") || keys.has("KeyW"), aim.angle);
   }
   requestAnimationFrame(frame);
 }
