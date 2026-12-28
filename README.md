@@ -63,10 +63,9 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
 - The client ([`client/src/render.ts`](./client/src/render.ts)) shows a fixed square 900×900 viewport centered on the
   player's own ship, renders nearby asteroids, and interpolates between server snapshots. Shared constants and wrap math
   live in [`shared/src/world.ts`](./shared/src/world.ts).
-- Ships are drawn from [`assets/ship.svg`](./assets/ship.svg), tinted per team color, and collide as circles of
-  `SHIP_RADIUS` (32). `ship.svg` is generated from the ship on the design sheet
-  [`assets/ship-concepts.svg`](./assets/ship-concepts.svg): after editing the sheet, run `npm run sync-ship`
-  (a test fails if the two are out of sync).
+- Ships use a team-tinted [hull sprite](./assets/ship.svg) and [separate turret sprites](./assets/turrets),
+  which rotate around their mounts to follow aim. Ships collide as circles of `SHIP_RADIUS` (32).
+  After editing the [design sheet](./assets/ship-concepts.svg), run `npm run sync-ship` to regenerate the sprites.
 - A destroyed ship explodes for 3 s (flash, fireball, shockwave, sparks, fragments, smoke). Shots that split or remove an
   asteroid throw out a smaller, quieter burst of rock chips and dust (1 s / 1.5 s), a shot glancing off the
   indomitable asteroid gives a brief spark, and a hard ship-asteroid hit raises a small dust puff. The server reports
