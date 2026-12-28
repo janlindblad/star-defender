@@ -136,8 +136,6 @@ export type ServerMessage =
   | { type: "upgrade-result"; attribute: UpgradeAttribute; success: false; reason: UpgradeFailureReason }
   | { type: "refund-result"; attribute: UpgradeAttribute; success: true }
   | { type: "refund-result"; attribute: UpgradeAttribute; success: false; reason: RefundFailureReason }
-  | { type: "weapon-result"; weapon: WeaponType; success: true }
-  | { type: "weapon-result"; weapon: WeaponType; success: false; reason: "outside-base" }
   /** Ships and asteroids visible to the receiving player (wrapped distance within their viewport). */
   | {
       type: "state";

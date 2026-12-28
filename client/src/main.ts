@@ -6,9 +6,9 @@ import {
   TEAM_COLORS,
   UPGRADE_DEFINITIONS,
   WEAPON_DEFINITIONS,
+  WEAPON_SLOTS,
   isTeamColor,
   isUpgradeAttribute,
-  isWeaponType,
   upgradeValue,
   type ClientMessage,
   type InputState,
@@ -16,6 +16,7 @@ import {
   type ShipState,
   type ServerMessage,
   type TeamColor,
+  type WeaponType,
 } from "@star-defender/shared";
 import { TurretAim } from "./aim";
 import { HoldTracker } from "./hold-tracker";
@@ -205,10 +206,16 @@ function sendInput(): void {
   ws.send(JSON.stringify(msg));
 }
 
-mountTouchControls(document.querySelectorAll<HTMLElement>(".touch-mount"), holds, () => {
+function selectWeapon(weapon: WeaponType): void {
+  if (!myId || ws?.readyState !== WebSocket.OPEN) return;
+  const msg: ClientMessage = { type: "weapon", weapon };
+  ws.send(JSON.stringify(msg));
+}
+
+const weaponButtons = mountTouchControls(document.querySelectorAll<HTMLElement>(".touch-mount"), holds, () => {
   showHeldControls(holds);
   sendInput();
-});
+}, selectWeapon);
 
 function releaseOnScreenControls(): void {
   holds.clear();
@@ -220,6 +227,7 @@ const CONTROL_KEYS = new Set([
   "ShiftLeft", "ShiftRight",
   ...CLOCKWISE_KEYS, ...COUNTERCLOCKWISE_KEYS,
 ]);
+const WEAPON_KEYS = new Map(WEAPON_SLOTS.map((weapon, index) => [String(index + 1), weapon]));
 window.addEventListener("keydown", (e) => {
   if (e.code === "Escape" && upgradeMenuOpen) {
     setUpgradeMenuOpen(false);
@@ -228,6 +236,12 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyB" && myId && playerProgression?.inBase) {
     e.preventDefault();
     if (!e.repeat) setUpgradeMenuOpen(!upgradeMenuOpen);
+    return;
+  }
+  const weapon = WEAPON_KEYS.get(e.key);
+  if (myId && weapon && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    e.preventDefault();
+    if (!e.repeat) selectWeapon(weapon);
     return;
   }
   if (upgradeMenuOpen) return;
@@ -328,6 +342,7 @@ function showLogin(message: string): void {
   leaveButton.classList.add("hidden");
   lockButton.classList.add("hidden");
   showPilotInfo(undefined);
+  showWeapon(undefined, false);
   teamPicker.disabled = false;
   nameInput.focus();
 }
@@ -367,10 +382,29 @@ function showPilotInfo(me: ShipState | undefined): void {
   armorBar.setAttribute("aria-valuemax", String(MAX_ARMOR));
   if (!me) {
     infoPoints.textContent = "-";
-    infoWeapon.textContent = "-";
     infoBoost.textContent = "-";
     infoAsteroidPoints.textContent = "-";
   }
+}
+
+function showWeapon(progress: PlayerProgression | undefined, alive: boolean): void {
+  const pending = progress?.pendingWeapon;
+  for (const { weapon, button } of weaponButtons) {
+    button.disabled = !alive;
+    button.setAttribute("aria-pressed", String(alive && !pending && progress?.weapon === weapon));
+    button.classList.toggle("switching", alive && pending === weapon);
+  }
+  let status: string;
+  if (!progress || !alive) {
+    status = progress ? "Offline" : "-";
+  } else if (pending) {
+    status = `Switching to ${WEAPON_DEFINITIONS[pending].label}...`;
+  } else {
+    const label = WEAPON_DEFINITIONS[progress.weapon].label;
+    const ammo = progress.weapon === "missile" ? ` ${progress.missiles}/${MISSILE_CAPACITY}` : "";
+    status = `${label}${ammo}${progress.inBase ? " (offline)" : ""}`;
+  }
+  if (infoWeapon.textContent !== status) infoWeapon.textContent = status;
 }
 
 function updateUpgradeMenu(progress: PlayerProgression): void {
@@ -378,17 +412,9 @@ function updateUpgradeMenu(progress: PlayerProgression): void {
   infoPoints.textContent = String(progress.skillPoints);
   infoAsteroidPoints.textContent = String(progress.asteroidPoints);
   infoBoost.textContent = progress.boostCharge === 1 ? "Ready" : `${Math.floor(progress.boostCharge * 100)}%`;
-  const weapon = WEAPON_DEFINITIONS[progress.weapon].label;
-  const ammo = progress.weapon === "missile" ? ` ${progress.missiles}/${MISSILE_CAPACITY}` : "";
-  infoWeapon.textContent = `${weapon}${ammo}${progress.inBase ? " (offline)" : ""}`;
   upgradeToggle.classList.toggle("hidden", !progress.inBase);
   if (!progress.inBase) setUpgradeMenuOpen(false);
   upgradePoints.textContent = String(progress.skillPoints);
-  for (const button of upgradePanel.querySelectorAll<HTMLButtonElement>("[data-weapon]")) {
-    const selected = button.dataset.weapon === progress.weapon;
-    button.disabled = !progress.inBase;
-    button.setAttribute("aria-pressed", String(selected));
-  }
   for (const [attribute, definition] of Object.entries(UPGRADE_DEFINITIONS)) {
     if (!isUpgradeAttribute(attribute)) continue;
     const key = attribute;
@@ -423,19 +449,6 @@ for (const button of upgradePanel.querySelectorAll<HTMLButtonElement>("[data-ref
     const attribute = button.dataset.refund;
     if (!ws || ws.readyState !== WebSocket.OPEN || !isUpgradeAttribute(attribute)) return;
     const msg: ClientMessage = { type: "refund", attribute };
-    ws.send(JSON.stringify(msg));
-  });
-}
-
-for (const button of upgradePanel.querySelectorAll<HTMLButtonElement>("[data-weapon]")) {
-  const weapon = button.dataset.weapon;
-  if (isWeaponType(weapon)) {
-    button.textContent = WEAPON_DEFINITIONS[weapon].label;
-    button.title = WEAPON_DEFINITIONS[weapon].description;
-  }
-  button.addEventListener("click", () => {
-    if (!ws || ws.readyState !== WebSocket.OPEN || !isWeaponType(weapon)) return;
-    const msg: ClientMessage = { type: "weapon", weapon };
     ws.send(JSON.stringify(msg));
   });
 }
@@ -494,6 +507,7 @@ function connect(): void {
       const me = msg.ships.find((s) => s.id === myId);
       shipAngle = me?.angle;
       showPilotInfo(me);
+      showWeapon(msg.player, !!me && me.hp > 0);
       renderer.playerCount = msg.ships.length;
       renderer.respawnIn = msg.respawnIn;
       // A server that predates explosions omits the field.
@@ -515,8 +529,6 @@ function connect(): void {
         : msg.reason === "outside-base"
           ? "Upgrades are only available inside your team base."
           : "You have no skillpoints remaining.";
-    } else if (msg.type === "weapon-result") {
-      upgradeStatus.textContent = msg.success ? "" : "Weapons can only be changed inside your team base.";
     } else if (msg.type === "refund-result") {
       upgradeStatus.textContent = msg.success
         ? ""

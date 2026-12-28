@@ -30,7 +30,7 @@ a missile in flight. Press **C / L** to realign the turrets with the hull.
 **Lock pointer** lets you aim past the edges of the screen; **Esc** releases it.
 Press either **Shift** key (or tap **Boost**) for a forward burst, even without holding thrust. Stock boosters last
 0.75 s and take 5 s to recharge after a burst. Wait for **Ready**, then press again; holding the button does not repeat.
-The on-screen flight buttons support thrust, boosting, turning, firing, rotating turrets and steering missiles on touch devices.
+The on-screen flight buttons support thrust, boosting, turning, firing, switching weapons, rotating turrets and steering missiles on touch devices.
 Use any mix of keyboard, mouse and buttons; several fingers can hold different buttons at once.
 Open several browser tabs to see multiple players in the same world.
 
@@ -45,7 +45,7 @@ The game view is always a square. The page picks whichever arrangement gives the
 - **Footer** (tall narrow windows such as phones): the view on top, the two info panels side by side, and then a
   single control cluster (not duplicated).
 
-A control cluster has **Boost** on its own row on top (with room beside it for weapon buttons later), then rotate turrets /
+A control cluster has **Boost** and the three weapon slots on the top row, then rotate turrets /
 thrust / rotate turrets, then turn / fire / turn. The base upgrade, pointer lock and return-to-lobby buttons are with the
 ship info. The coordinates, frame rate and timing diagnostics are only shown with `?debug`, in the lower-left corner of
 the view.
@@ -59,12 +59,14 @@ shot damage each increase by 20% of their base value per point, with no rank lim
 the extra top speed while boosting, and the recharge rate. Base values have been
 reduced by 50%.
 Use **Refund 1 point** to remove one rank from an attribute and return that skillpoint while in the base.
-The same menu picks your one weapon, which you keep until you change it there again:
-- **Cannon** (default): solid shots at your shot fire rate.
-- **Laser**: an instant beam, about a screen width long, that deals damage for as long as fire is held (shot damage ×
+Every ship carries all three weapons, but only one can fire at a time. Press **1**, **2** or **3** (or tap a weapon slot)
+to switch in the base or in flight. Switching takes 0.35 s and blocks firing until it completes. The target slot is
+highlighted in amber while switching, then turns green when active.
+- **1 — Cannon** (default): solid shots at your shot fire rate.
+- **2 — Laser**: an instant beam, about a screen width long, that deals damage for as long as fire is held (shot damage ×
   fire rate per second). It stops at the first ship and bounces off asteroids, the IAO and hostile shields up to twice,
   losing 25% potency per bounce; it never breaks rocks.
-- **Missiles**: one in flight at a time, at moderate speed (plus your forward speed), steered with **Z / X** or **J / K**
+- **3 — Missiles**: one in flight at a time, at moderate speed (plus your forward speed), steered with **Z / X** or **J / K**
   at a limited turn rate. A missile explodes on impact (or after 4 s), dealing three times your shot damage to every
   ship within reach, including yours and your teammates', and breaking nearby rocks; ships inside a team base are
   shielded. You carry 10.

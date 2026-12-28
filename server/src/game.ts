@@ -25,6 +25,7 @@ import {
   TEAM_BASES,
   UPGRADE_DEFINITIONS,
   VIEW_SIZE,
+  WEAPON_SWITCH_DELAY,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   explosionCenter,
@@ -138,6 +139,7 @@ interface Ship {
   lastBumpMs: number;
   input: InputState;
   weapon: WeaponType;
+  weaponSwitch?: { target: WeaponType; remaining: number };
   missiles: number;
 }
 
@@ -285,16 +287,16 @@ export class Game {
       upgrades: { ...ship.upgrades },
       inBase: this.isInTeamBase(ship),
       weapon: ship.weapon,
+      ...(ship.weaponSwitch && { pendingWeapon: ship.weaponSwitch.target }),
       missiles: ship.missiles,
       boostCharge: ship.boostCharge,
     };
   }
 
-  selectWeapon(id: string, weapon: WeaponType): "outside-base" | undefined {
+  selectWeapon(id: string, weapon: WeaponType): void {
     const ship = this.ships.get(id);
-    if (!ship || !this.isInTeamBase(ship)) return "outside-base";
-    ship.weapon = weapon;
-    return undefined;
+    if (!ship || ship.hp <= 0 || weapon === (ship.weaponSwitch?.target ?? ship.weapon)) return;
+    ship.weaponSwitch = { target: weapon, remaining: WEAPON_SWITCH_DELAY };
   }
 
   upgrade(id: string, attribute: UpgradeAttribute): UpgradeFailureReason | undefined {
@@ -343,7 +345,7 @@ export class Game {
     this.clockMs += dt * 1000;
     this.explosions = this.explosions.filter((e) => this.clockMs - e.startedMs < EXPLOSION_DURATION_MS[e.kind]);
     const lasers = [...this.ships.values()].filter(
-      (s) => s.weapon === "laser" && (s.input.fire || s.firePressed),
+      (s) => s.weapon === "laser" && !s.weaponSwitch && (s.input.fire || s.firePressed),
     );
     const substeps = Math.max(1, Math.ceil(dt / MAX_SUBSTEP));
     const h = dt / substeps;
@@ -359,7 +361,16 @@ export class Game {
     this.serviceInBase(dt);
     this.respawnAsteroids();
     for (const s of this.ships.values()) {
-      if (s.hp > 0) continue;
+      if (s.hp > 0) {
+        if (s.weaponSwitch) {
+          s.weaponSwitch.remaining -= dt;
+          if (s.weaponSwitch.remaining <= TIME_EPSILON) {
+            s.weapon = s.weaponSwitch.target;
+            s.weaponSwitch = undefined;
+          }
+        }
+        continue;
+      }
       s.respawnTimer = Math.max(0, s.respawnTimer - dt);
       if (s.respawnTimer === 0) this.trySpawn(s);
     }
@@ -813,7 +824,7 @@ export class Game {
     for (const s of this.ships.values()) {
       if (s.hp > 0) {
         s.angle += s.input.turn * upgradeValue("handling", s.upgrades.handling) * dt;
-        const trigger = (s.input.fire || s.firePressed) && !this.isInTeamBase(s);
+        const trigger = (s.input.fire || s.firePressed) && !s.weaponSwitch && !this.isInTeamBase(s);
         if (trigger && s.weapon === "missile") {
           this.launchMissile(s);
         } else if (trigger && s.weapon === "cannon" && s.shotCooldown <= TIME_EPSILON) {
@@ -997,6 +1008,7 @@ export class Game {
       ship.boostCharge = 0;
       ship.boosting = false;
       ship.boostPressed = false;
+      ship.weaponSwitch = undefined;
       ship.vx = 0;
       ship.vy = 0;
     }

@@ -48,17 +48,21 @@
       #armor-fill { height: 100%; width: 0; background: #55bfff; transition: width 0.15s; }
       #flight-controls { display: grid; gap: 8px; }
       #flight-controls button { padding: 8px 10px; cursor: pointer; }
-      /* One control cluster: boost on top (room beside it for the weapon buttons), then turret and ship controls. */
+      /* One control cluster: boost and weapon slots on top, then turret and ship controls. */
       .touch-controls { display: grid; grid-template-columns: repeat(12, 1fr); grid-template-rows: repeat(3, minmax(40px, 1fr)); gap: 6px; width: 100%; max-width: 260px; height: 100%; margin: 0 auto; }
       #app[data-layout="footer"] .touch-controls { max-width: 380px; }
-      .touch-boost { grid-column: 1 / -1; grid-row: 1; }
+      .touch-boost { grid-column: 1 / span 3; grid-row: 1; }
+      .touch-weapon { grid-column: span 3; grid-row: 1; }
       .touch-aimLeft { grid-column: 1 / span 4; grid-row: 2; } .touch-thrust { grid-column: 5 / span 4; grid-row: 2; } .touch-aimRight { grid-column: 9 / span 4; grid-row: 2; }
       .touch-left { grid-column: 1 / span 4; grid-row: 3; } .touch-fire { grid-column: 5 / span 4; grid-row: 3; } .touch-right { grid-column: 9 / span 4; grid-row: 3; }
       .touch-button { min-height: 0; min-width: 0; padding: 0; font-size: 22px; font-weight: 700; color: #e8eefc; background: #1c2a55; border: 2px solid #2d3f7a; border-radius: 10px; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; }
       .touch-button.touch-fire { font-size: 12px; letter-spacing: 0.08em; background: #5a2030; border-color: #8a3048; }
-      .touch-button.touch-boost { font-size: 14px; letter-spacing: 0.12em; }
+      .touch-button.touch-boost, .touch-button.touch-weapon { font-size: 10px; }
+      .touch-weapon:disabled { opacity: 0.55; cursor: default; }
       .touch-button.active { background: #2a6; border-color: #4f8; color: #fff; }
       .touch-button.touch-fire.active { background: #d44; border-color: #f88; }
+      .touch-weapon[aria-pressed="true"] { background: #2a6; border-color: #4f8; }
+      .touch-weapon.switching { background: #614711; border-color: #fb5; }
       #login { position: fixed; inset: 0; display: flex; overflow: auto; background: rgba(0, 0, 0, 0.85); }
       #login form { display: flex; flex-direction: column; gap: 12px; width: min(360px, calc(100% - 32px)); margin: auto; padding: 16px 0; }
       #login h1 { margin: 0 0 8px; text-align: center; }
@@ -85,9 +89,6 @@
       #upgrade-panel .upgrade-actions { display: grid; gap: 6px; }
       #upgrade-panel .upgrade-row button, #upgrade-close { padding: 8px 10px; cursor: pointer; }
       #upgrade-panel button:disabled { cursor: default; opacity: 0.55; }
-      #weapon-choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 12px 0; border-top: 1px solid #293849; }
-      #weapon-choice button { padding: 8px 10px; cursor: pointer; }
-      #weapon-choice button[aria-pressed="true"] { background: #2a6; color: #fff; border-color: #2a6; }
       #upgrade-panel #upgrade-status { min-height: 1.2em; color: #f88; }
       #status { min-height: 1.2em; text-align: center; color: #f88; font-size: 14px; }
       .hidden { display: none !important; }
@@ -116,8 +117,8 @@
           <div><strong id="info-points">-</strong></div>
           <div class="info-label">Asteroid points</div>
           <div><strong id="info-asteroid-points">-</strong></div>
-          <div class="info-label">Weapon</div>
-          <div><strong id="info-weapon">-</strong></div>
+          <div class="info-label">Weapon (1 / 2 / 3)</div>
+          <div><strong id="info-weapon" role="status">-</strong></div>
         </section>
         <div id="flight-controls">
           <button id="upgrade-toggle" type="button" class="hidden">Upgrade (B)</button>
@@ -147,13 +148,7 @@
         <h2 id="upgrade-title">Team base upgrades</h2>
         <p>Skillpoints: <strong id="upgrade-points">6</strong></p>
         <p id="upgrade-note">You start at rank 10 in each attribute, including 5 free ranks. Each upgrade costs 1 point and adds 20%; there is no rank limit. More ways to earn points are coming later.</p>
-        <h3>Weapon</h3>
-        <p id="weapon-note" class="upgrade-description">Free to change here; kept until you change it again. Weapons are offline inside the base, which repairs your hull and restocks missiles.</p>
-        <div id="weapon-choice">
-          <button type="button" data-weapon="cannon" aria-pressed="true">Cannon</button>
-          <button type="button" data-weapon="laser" aria-pressed="false">Laser</button>
-          <button type="button" data-weapon="missile" aria-pressed="false">Missiles</button>
-        </div>
+        <p class="upgrade-description">Weapons are offline inside the base, which repairs your hull and restocks missiles.</p>
         <h3>Upgrades</h3>
         <div class="upgrade-row" data-upgrade-row="hull">
           <div><strong>Hull</strong><div class="upgrade-description">Maximum hit points</div><div class="upgrade-rank"></div></div>
