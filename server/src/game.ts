@@ -1,13 +1,25 @@
 import {
   ARMOR_THRESHOLD,
   ARMOR_THRESHOLD_RETENTION,
+  DEFAULT_WEAPON,
   EXPLOSION_DURATION_MS,
+  LASER_BOUNCE_LOSS,
+  LASER_MAX_BOUNCES,
+  LASER_RANGE,
+  MISSILE_BLAST_RADIUS,
+  MISSILE_CAPACITY,
+  MISSILE_DAMAGE_FACTOR,
+  MISSILE_LIFETIME,
+  MISSILE_RADIUS,
+  MISSILE_SPEED,
+  MISSILE_TURN_RATE,
   EXPLOSION_REACH,
   MAX_ARMOR,
   MAX_HP,
   DEFAULT_TEAM,
   SHIP_RADIUS,
   SHOT_RADIUS,
+  STARTING_UPGRADE_RANK,
   STARTING_SKILL_POINTS,
   TEAM_BASE_RADIUS,
   TEAM_BASES,
@@ -21,9 +33,11 @@ import {
   startingUpgradeRanks,
   upgradeValue,
   type AsteroidState,
+  type BeamState,
   type ExplosionKind,
   type ExplosionState,
   type InputState,
+  type MissileState,
   type PlayerProgression,
   type RefundFailureReason,
   type UpgradeAttribute,
@@ -33,10 +47,13 @@ import {
   type ShotState,
   type TeamColor,
   type Vec2,
+  type WeaponType,
 } from "@star-defender/shared";
 import { circleHitTime, impactDamage, moveAgainstBases } from "./collision";
 
 const DRAG = 0.4; // fraction of velocity lost per second
+const BOOST_THRUST = 3000; // units/s^2, independent of normal engine throttle
+const ROCK_RAM_SPEED = 600; // minimum normal speed of both the ship and the impact
 const ASTEROID_AREA_PER_OBJECT = 500 * 500;
 const ASTEROID_COUNT_VARIATION = 0.2;
 const ASTEROID_MAX_SPEED = 24;
@@ -68,6 +85,8 @@ const BUMP_COOLDOWN_MS = 300;
 /** Size given to the small ricochet spark, in world units. */
 const RICOCHET_SIZE = 30;
 const TIME_EPSILON = 1e-9;
+/** Fraction of maximum hit points repaired per second inside the home base. */
+const BASE_REPAIR_RATE = 0.1;
 /** Spawn slots inside a team base are spaced so ships leave a hull-sized gap between them. */
 const SPAWN_SPACING = SHIP_RADIUS * 3 + 4;
 const SPAWN_LIMIT = (TEAM_BASE_RADIUS - SHIP_RADIUS) / SPAWN_SPACING;
@@ -99,6 +118,9 @@ interface Ship {
   skillPoints: number;
   /** Engine output, 0 (off) to 1 (full thrust); builds while thrust is held. Drives the engine flame. */
   throttle: number;
+  boostCharge: number;
+  boosting: boolean;
+  boostPressed: boolean;
   upgrades: UpgradeRanks;
   /** Seconds until respawn while destroyed (hp is 0), otherwise 0. */
   respawnTimer: number;
@@ -107,6 +129,8 @@ interface Ship {
   /** Simulated time of the last asteroid bump effect, to keep a ship rubbing along a rock from spamming them. */
   lastBumpMs: number;
   input: InputState;
+  weapon: WeaponType;
+  missiles: number;
 }
 
 interface Asteroid extends AsteroidState {
@@ -114,6 +138,14 @@ interface Asteroid extends AsteroidState {
   vx: number;
   vy: number;
   rotationSpeed: number;
+}
+
+interface Missile extends MissileState {
+  ownerId: string;
+  /** Launch speed plus the ship's forward speed at launch, so a fast ship does not trail into its own blast. */
+  speed: number;
+  damage: number;
+  remaining: number;
 }
 
 interface Shot extends ShotState {
@@ -137,9 +169,13 @@ export class Game {
   /** Ship explosions in progress. A visual effect only: nothing in the simulation reads these. */
   private explosions: (Omit<ExplosionState, "age"> & { startedMs: number })[] = [];
   private shots: Shot[] = [];
+  private missiles: Missile[] = [];
+  /** Laser beams fired during the last step. */
+  private beams: BeamState[] = [];
   private pendingAsteroids = new Set<Asteroid["origin"]>();
   private nextAsteroidId = 1;
   private nextShotId = 1;
+  private nextMissileId = 1;
 
   constructor() {
     const averageCount = (WORLD_WIDTH * WORLD_HEIGHT) / ASTEROID_AREA_PER_OBJECT;
@@ -191,16 +227,22 @@ export class Game {
       armorThreshold: ARMOR_THRESHOLD,
       skillPoints: STARTING_SKILL_POINTS,
       throttle: 0,
+      boostCharge: 0,
+      boosting: false,
+      boostPressed: false,
       upgrades,
       respawnTimer: 0,
       shotCooldown: 0,
       firePressed: false,
       lastBumpMs: -Infinity,
       input: NO_INPUT,
+      weapon: DEFAULT_WEAPON,
+      missiles: MISSILE_CAPACITY,
     };
     if (spawn.x !== undefined && spawn.y !== undefined) {
       ship.x = spawn.x;
       ship.y = spawn.y;
+      ship.boostCharge = 1;
       moveAgainstBases(ship, ship, SHIP_RADIUS, 0, 0, team);
     } else {
       ship.hp = 0;
@@ -217,6 +259,7 @@ export class Game {
     const ship = this.ships.get(id);
     if (ship) {
       if (input.fire && !ship.input.fire) ship.firePressed = true;
+      if (input.boost && !ship.input.boost && ship.hp > 0) ship.boostPressed = true;
       ship.input = input;
     }
   }
@@ -228,7 +271,17 @@ export class Game {
       skillPoints: ship.skillPoints,
       upgrades: { ...ship.upgrades },
       inBase: this.isInTeamBase(ship),
+      weapon: ship.weapon,
+      missiles: ship.missiles,
+      boostCharge: ship.boostCharge,
     };
+  }
+
+  selectWeapon(id: string, weapon: WeaponType): "outside-base" | undefined {
+    const ship = this.ships.get(id);
+    if (!ship || !this.isInTeamBase(ship)) return "outside-base";
+    ship.weapon = weapon;
+    return undefined;
   }
 
   upgrade(id: string, attribute: UpgradeAttribute): UpgradeFailureReason | undefined {
@@ -276,6 +329,9 @@ export class Game {
     this.tick++;
     this.clockMs += dt * 1000;
     this.explosions = this.explosions.filter((e) => this.clockMs - e.startedMs < EXPLOSION_DURATION_MS[e.kind]);
+    const lasers = [...this.ships.values()].filter(
+      (s) => s.weapon === "laser" && (s.input.fire || s.firePressed),
+    );
     const substeps = Math.max(1, Math.ceil(dt / MAX_SUBSTEP));
     const h = dt / substeps;
     for (let i = 0; i < substeps; i++) {
@@ -284,7 +340,10 @@ export class Game {
       this.move(h);
       this.collide();
       this.moveShots(h);
+      this.moveMissiles(h);
     }
+    this.fireLasers(lasers, dt);
+    this.serviceInBase(dt);
     this.respawnAsteroids();
     for (const s of this.ships.values()) {
       if (s.hp > 0) continue;
@@ -309,7 +368,8 @@ export class Game {
     };
   }
 
-  private hitAsteroid(index: number, shot: Shot, hit: Vec2): void {
+  /** Splits or removes an asteroid; `dirX`, `dirY` is the direction of the blow, used to split a stationary rock. */
+  private hitAsteroid(index: number, dirX: number, dirY: number, hit: Vec2): void {
     const asteroid = this.asteroids[index];
     if (asteroid.indomitable) {
       this.aimIaoAtClosestPlayer(asteroid);
@@ -328,9 +388,9 @@ export class Game {
     this.addExplosion("rockSplit", hit, asteroid.vx, asteroid.vy, asteroid.radius);
 
     // Split 45 degrees to either side of the original heading at the original speed.
-    // A stationary rock uses the incoming shot's heading and gets a small kick.
+    // A stationary rock uses the direction of the blow and gets a small kick.
     const speed = Math.hypot(asteroid.vx, asteroid.vy);
-    const direction = speed ? Math.atan2(asteroid.vy, asteroid.vx) : Math.atan2(shot.vy, shot.vx);
+    const direction = speed ? Math.atan2(asteroid.vy, asteroid.vx) : Math.atan2(dirY, dirX);
     const sidewaysX = -Math.sin(direction);
     const sidewaysY = Math.cos(direction);
     const fragments = [-1, 1].map((side): Asteroid => {
@@ -398,7 +458,7 @@ export class Game {
         if (target) {
           if (target.team !== shot.team) this.damage(target, shot.damage);
         } else if (asteroidIndex >= 0) {
-          this.hitAsteroid(asteroidIndex, shot, {
+          this.hitAsteroid(asteroidIndex, shot.vx, shot.vy, {
             x: wrap(shot.pos.x + dx * hitTime, WORLD_WIDTH),
             y: wrap(shot.pos.y + dy * hitTime, WORLD_HEIGHT),
           });
@@ -410,6 +470,166 @@ export class Game {
       shot.remaining -= travel;
       return shot.remaining > TIME_EPSILON;
     });
+  }
+
+  /** Launches a missile along the turret if the ship has one loaded and none in flight. */
+  private launchMissile(s: Ship): void {
+    if (s.missiles < 1 || this.missiles.some((m) => m.ownerId === s.id)) return;
+    const angle = turretHeading(s);
+    const forwardSpeed = Math.max(0, s.vx * Math.cos(angle) + s.vy * Math.sin(angle));
+    s.missiles--;
+    this.missiles.push({
+      id: `missile-${this.nextMissileId++}`,
+      ownerId: s.id,
+      pos: {
+        x: wrap(s.x + Math.cos(angle) * SHIP_RADIUS, WORLD_WIDTH),
+        y: wrap(s.y + Math.sin(angle) * SHIP_RADIUS, WORLD_HEIGHT),
+      },
+      angle,
+      speed: MISSILE_SPEED + forwardSpeed,
+      damage: upgradeValue("shotDamage", s.upgrades.shotDamage) * MISSILE_DAMAGE_FACTOR,
+      remaining: MISSILE_LIFETIME,
+    });
+  }
+
+  /** Steers missiles with their owner's X / Z input and detonates them on impact or when their fuel runs out. */
+  private moveMissiles(dt: number): void {
+    const flying: Missile[] = [];
+    const detonations: { missile: Missile; pos: Vec2 }[] = [];
+    for (const missile of this.missiles) {
+      const owner = this.ships.get(missile.ownerId);
+      missile.angle += (owner?.input.steer ?? 0) * MISSILE_TURN_RATE * dt;
+      const travel = Math.min(dt, missile.remaining);
+      const dx = Math.cos(missile.angle) * missile.speed * travel;
+      const dy = Math.sin(missile.angle) * missile.speed * travel;
+      let hitTime = Infinity;
+      for (const base of TEAM_BASES) {
+        if (base.team !== owner?.team) {
+          hitTime = Math.min(hitTime, circleHitTime(missile.pos, dx, dy, base, TEAM_BASE_RADIUS + MISSILE_RADIUS));
+        }
+      }
+      for (const a of this.asteroids) {
+        hitTime = Math.min(hitTime, circleHitTime(missile.pos, dx, dy, a.pos, a.radius + MISSILE_RADIUS));
+      }
+      for (const s of this.ships.values()) {
+        if (s.hp > 0 && s.id !== missile.ownerId) {
+          hitTime = Math.min(hitTime, circleHitTime(missile.pos, dx, dy, s, SHIP_RADIUS + MISSILE_RADIUS));
+        }
+      }
+      const t = hitTime === Infinity ? 1 : hitTime;
+      missile.pos.x = wrap(missile.pos.x + dx * t, WORLD_WIDTH);
+      missile.pos.y = wrap(missile.pos.y + dy * t, WORLD_HEIGHT);
+      missile.remaining -= travel;
+      if (hitTime !== Infinity || missile.remaining <= TIME_EPSILON) {
+        detonations.push({ missile, pos: { ...missile.pos } });
+      } else {
+        flying.push(missile);
+      }
+    }
+    this.missiles = flying;
+    for (const { missile, pos } of detonations) this.detonate(missile, pos);
+  }
+
+  /**
+   * A missile blast damages every ship and breaks every asteroid within reach, including the
+   * shooter and teammates. Team base shields protect everything inside them.
+   */
+  private detonate(missile: Missile, pos: Vec2): void {
+    this.addExplosion("missile", pos, 0, 0, MISSILE_BLAST_RADIUS);
+    const shielded = (p: Vec2) => TEAM_BASES.some((base) => distanceFrom(p, base) < TEAM_BASE_RADIUS);
+    for (const s of this.ships.values()) {
+      if (s.hp <= 0 || shielded(s)) continue;
+      if (distanceFrom(pos, s) <= MISSILE_BLAST_RADIUS + SHIP_RADIUS) this.damage(s, missile.damage);
+    }
+    const caught = this.asteroids.filter((a) => distanceFrom(pos, a.pos) <= MISSILE_BLAST_RADIUS + a.radius);
+    for (const asteroid of caught) {
+      const index = this.asteroids.indexOf(asteroid);
+      if (index < 0) continue;
+      const dirX = wrapDelta(asteroid.pos.x - pos.x, WORLD_WIDTH);
+      const dirY = wrapDelta(asteroid.pos.y - pos.y, WORLD_HEIGHT);
+      const distance = Math.hypot(dirX, dirY);
+      const hit = distance > 0
+        ? {
+            x: wrap(asteroid.pos.x - (dirX / distance) * asteroid.radius, WORLD_WIDTH),
+            y: wrap(asteroid.pos.y - (dirY / distance) * asteroid.radius, WORLD_HEIGHT),
+          }
+        : { ...asteroid.pos };
+      this.hitAsteroid(index, dirX || 1, dirY, hit);
+    }
+  }
+
+  /**
+   * Traces each firing ship's laser beam and applies its damage for this step. The beam stops at the
+   * first ship (damaging only opponents) and bounces off asteroids and hostile shields, losing potency.
+   */
+  private fireLasers(ships: Ship[], dt: number): void {
+    this.beams = [];
+    for (const s of ships) {
+      if (s.hp <= 0 || !this.ships.has(s.id) || this.isInTeamBase(s)) continue;
+      const aim = turretHeading(s);
+      let dirX = Math.cos(aim);
+      let dirY = Math.sin(aim);
+      let pos = { x: s.x + dirX * SHIP_RADIUS, y: s.y + dirY * SHIP_RADIUS };
+      const points = [{ ...pos }];
+      let remaining = LASER_RANGE;
+      let potency = 1;
+      const dps = upgradeValue("shotDamage", s.upgrades.shotDamage) * upgradeValue("fireRate", s.upgrades.fireRate);
+      for (let bounce = 0; ; bounce++) {
+        const dx = dirX * remaining;
+        const dy = dirY * remaining;
+        let hitTime = Infinity;
+        let reflector: Vec2 | undefined;
+        let target: Ship | undefined;
+        const consider = (time: number, center: Vec2, ship?: Ship) => {
+          if (time < hitTime) {
+            hitTime = time;
+            reflector = ship ? undefined : center;
+            target = ship;
+          }
+        };
+        for (const base of TEAM_BASES) {
+          if (base.team !== s.team) consider(circleHitTime(pos, dx, dy, base, TEAM_BASE_RADIUS), base);
+        }
+        for (const a of this.asteroids) consider(circleHitTime(pos, dx, dy, a.pos, a.radius), a.pos);
+        for (const other of this.ships.values()) {
+          if (other.hp > 0 && other !== s) consider(circleHitTime(pos, dx, dy, other, SHIP_RADIUS), other, other);
+        }
+        if (hitTime === Infinity) {
+          points.push({ x: pos.x + dx, y: pos.y + dy });
+          break;
+        }
+        pos = { x: pos.x + dx * hitTime, y: pos.y + dy * hitTime };
+        points.push({ ...pos });
+        const hitShip: Ship | undefined = target;
+        if (hitShip) {
+          if (hitShip.team !== s.team) this.damage(hitShip, dps * potency * dt);
+          break;
+        }
+        if (bounce >= LASER_MAX_BOUNCES || !reflector) break;
+        const nx = wrapDelta(pos.x - reflector.x, WORLD_WIDTH);
+        const ny = wrapDelta(pos.y - reflector.y, WORLD_HEIGHT);
+        const length = Math.hypot(nx, ny) || 1;
+        const along = dirX * (nx / length) + dirY * (ny / length);
+        if (along < 0) {
+          dirX -= 2 * along * (nx / length);
+          dirY -= 2 * along * (ny / length);
+        }
+        remaining *= 1 - hitTime;
+        potency *= 1 - LASER_BOUNCE_LOSS;
+        // Step off the surface so the next trace does not hit it again straight away.
+        pos = { x: pos.x + (nx / length) * 1e-6, y: pos.y + (ny / length) * 1e-6 };
+      }
+      this.beams.push({ id: s.id, team: s.team, points });
+    }
+  }
+
+  /** Ships inside their home base are slowly repaired and have their missiles restocked. */
+  private serviceInBase(dt: number): void {
+    for (const s of this.ships.values()) {
+      if (!this.isInTeamBase(s)) continue;
+      s.hp = Math.min(s.maxHp, s.hp + s.maxHp * BASE_REPAIR_RATE * dt);
+      s.missiles = MISSILE_CAPACITY;
+    }
   }
 
   private moveAsteroids(dt: number): void {
@@ -503,12 +723,36 @@ export class Game {
     }
   }
 
+  private boostTime(ship: Ship, dt: number): number {
+    if (ship.boostPressed && ship.boostCharge === 1) ship.boosting = true;
+    ship.boostPressed = false;
+    if (!ship.boosting) {
+      const recharge = upgradeValue("boostRecharge", ship.upgrades.boostRecharge) / 100;
+      ship.boostCharge = Math.min(1, ship.boostCharge + recharge * dt);
+      if (ship.boostCharge > 1 - TIME_EPSILON) ship.boostCharge = 1;
+      return 0;
+    }
+
+    const duration = upgradeValue("boostDuration", ship.upgrades.boostDuration);
+    const remaining = ship.boostCharge * duration;
+    const activeTime = Math.min(dt, remaining);
+    ship.boostCharge = Math.max(0, (remaining - dt) / duration);
+    if (ship.boostCharge < TIME_EPSILON) {
+      ship.boostCharge = 0;
+      ship.boosting = false;
+    }
+    return activeTime;
+  }
+
   private move(dt: number): void {
     for (const s of this.ships.values()) {
       if (s.hp > 0) {
         s.angle += s.input.turn * upgradeValue("handling", s.upgrades.handling) * dt;
-        if ((s.input.fire || s.firePressed) && s.shotCooldown <= TIME_EPSILON) {
-          const aimAngle = s.input.aimAngle ?? s.angle;
+        const trigger = (s.input.fire || s.firePressed) && !this.isInTeamBase(s);
+        if (trigger && s.weapon === "missile") {
+          this.launchMissile(s);
+        } else if (trigger && s.weapon === "cannon" && s.shotCooldown <= TIME_EPSILON) {
+          const aimAngle = turretHeading(s);
           const nx = Math.cos(aimAngle);
           const ny = Math.sin(aimAngle);
           this.shots.push({
@@ -531,27 +775,31 @@ export class Game {
       s.shotCooldown = Math.max(0, s.shotCooldown - dt);
       if (s.hp <= 0) continue;
       s.throttle = nextThrottle(s.throttle, s.input.thrust, dt);
-      if (s.input.thrust) {
-        const thrust = upgradeValue("engine", s.upgrades.engine) * s.throttle;
-        s.vx += Math.cos(s.angle) * thrust * dt;
-        s.vy += Math.sin(s.angle) * thrust * dt;
+      const boostTime = this.boostTime(s, dt);
+      const engineThrust = s.input.thrust ? upgradeValue("engine", s.upgrades.engine) * s.throttle : 0;
+      const acceleration = engineThrust * dt + BOOST_THRUST * boostTime;
+      if (acceleration > 0) {
+        s.vx += Math.cos(s.angle) * acceleration;
+        s.vy += Math.sin(s.angle) * acceleration;
       }
       const drag = Math.max(0, 1 - DRAG * dt);
       s.vx *= drag;
       s.vy *= drag;
       const speed = Math.hypot(s.vx, s.vy);
-      const maxSpeed = upgradeValue("speed", s.upgrades.speed);
+      const maxSpeed = upgradeValue("speed", s.upgrades.speed) +
+        (boostTime > 0 ? upgradeValue("boostSpeed", s.upgrades.boostSpeed) : 0);
       if (speed > maxSpeed) {
         s.vx *= maxSpeed / speed;
         s.vy *= maxSpeed / speed;
       }
       moveAgainstBases(s, s, SHIP_RADIUS, s.vx * dt, s.vy * dt, s.team);
-      this.resolveAsteroidCollisions(s);
+      this.resolveAsteroidCollisions(s, boostTime > 0);
     }
   }
 
-  private resolveAsteroidCollisions(ship: Ship): void {
-    for (const asteroid of this.asteroids) {
+  private resolveAsteroidCollisions(ship: Ship, boosting: boolean): void {
+    for (let i = 0; i < this.asteroids.length; i++) {
+      const asteroid = this.asteroids[i];
       let dx = wrapDelta(ship.x - asteroid.pos.x, WORLD_WIDTH);
       let dy = wrapDelta(ship.y - asteroid.pos.y, WORLD_HEIGHT);
       const minDistance = SHIP_RADIUS + asteroid.radius;
@@ -569,12 +817,23 @@ export class Game {
       const relativeVx = ship.vx - asteroid.vx;
       const relativeVy = ship.vy - asteroid.vy;
       const closingSpeed = relativeVx * dx + relativeVy * dy;
+      const breaksRock = boosting && !asteroid.indomitable &&
+        ship.upgrades.boostSpeed > STARTING_UPGRADE_RANK &&
+        closingSpeed <= -ROCK_RAM_SPEED && ship.vx * dx + ship.vy * dy <= -ROCK_RAM_SPEED;
       if (closingSpeed < 0) {
         const restitution = asteroid.indomitable ? IAO_RESTITUTION : 0.6;
         const impulse = -(1 + restitution) * closingSpeed;
         ship.vx += impulse * dx;
         ship.vy += impulse * dy;
-        if (-closingSpeed >= BUMP_MIN_SPEED && this.clockMs - ship.lastBumpMs >= BUMP_COOLDOWN_MS) {
+        if (breaksRock) {
+          const count = this.asteroids.length;
+          this.hitAsteroid(i, -dx, -dy, {
+            x: wrap(asteroid.pos.x + dx * asteroid.radius, WORLD_WIDTH),
+            y: wrap(asteroid.pos.y + dy * asteroid.radius, WORLD_HEIGHT),
+          });
+          // Skip the replacement fragments until the next physics substep.
+          i += this.asteroids.length - count;
+        } else if (-closingSpeed >= BUMP_MIN_SPEED && this.clockMs - ship.lastBumpMs >= BUMP_COOLDOWN_MS) {
           ship.lastBumpMs = this.clockMs;
           const contact = {
             x: wrap(asteroid.pos.x + dx * asteroid.radius, WORLD_WIDTH),
@@ -669,6 +928,9 @@ export class Game {
       ship.hp = 0;
       ship.respawnTimer = RESPAWN_DELAY;
       ship.throttle = 0;
+      ship.boostCharge = 0;
+      ship.boosting = false;
+      ship.boostPressed = false;
       ship.vx = 0;
       ship.vy = 0;
     }
@@ -690,6 +952,7 @@ export class Game {
       ship.hp = ship.maxHp;
       ship.armor = MAX_ARMOR;
       ship.armorThreshold = ARMOR_THRESHOLD;
+      ship.boostCharge = 1;
       return;
     }
   }
@@ -717,12 +980,12 @@ export class Game {
           pos: { x: s.x, y: s.y },
           velocity: { x: s.vx, y: s.vy },
           angle: s.angle,
-          aimAngle: s.input.aimAngle ?? s.angle,
+          aimOffset: s.input.aimOffset ?? 0,
           hp: Math.ceil(s.hp),
           maxHp: s.maxHp,
           armor: s.armor,
           armorThreshold: s.armor > 0 ? s.armorThreshold : 0,
-          throttle: s.throttle,
+          throttle: s.boosting ? 1 : s.throttle,
         });
       }
     }
@@ -778,6 +1041,31 @@ export class Game {
     return result;
   }
 
+  missilesFor(viewerId: string): MissileState[] {
+    const viewer = this.ships.get(viewerId);
+    if (!viewer) return [];
+    const half = VIEW_SIZE / 2 + INTEREST_MARGIN;
+    return this.missiles
+      .filter(({ pos }) =>
+        Math.abs(wrapDelta(pos.x - viewer.x, WORLD_WIDTH)) <= half &&
+        Math.abs(wrapDelta(pos.y - viewer.y, WORLD_HEIGHT)) <= half,
+      )
+      .map(({ id, pos, angle }) => ({ id, pos: { ...pos }, angle }));
+  }
+
+  /** Beams starting close enough to the viewer to cross their viewport. */
+  beamsFor(viewerId: string): BeamState[] {
+    const viewer = this.ships.get(viewerId);
+    if (!viewer) return [];
+    const half = VIEW_SIZE / 2 + INTEREST_MARGIN + LASER_RANGE;
+    return this.beams
+      .filter(({ points: [start] }) =>
+        Math.abs(wrapDelta(start.x - viewer.x, WORLD_WIDTH)) <= half &&
+        Math.abs(wrapDelta(start.y - viewer.y, WORLD_HEIGHT)) <= half,
+      )
+      .map((beam) => ({ ...beam, points: beam.points.map((p) => ({ ...p })) }));
+  }
+
   shotsFor(viewerId: string): ShotState[] {
     const viewer = this.ships.get(viewerId);
     if (!viewer) return [];
@@ -789,6 +1077,10 @@ export class Game {
       )
       .map(({ id, pos }) => ({ id, pos: { ...pos } }));
   }
+}
+
+function turretHeading(ship: Ship): number {
+  return ship.angle + (ship.input.aimOffset ?? 0);
 }
 
 function teamBase(team: TeamColor) {

@@ -4,17 +4,18 @@ interface ControlSpec {
   action: TouchAction;
   label: string;
   title: string;
-  /** Layout slot in the 3x2 grid, so both sidebars look the same. */
+  /** Layout slot, so both sidebars look the same. */
   area: string;
 }
 
 const CONTROLS: ControlSpec[] = [
-  { action: "aimLeft", label: "⟲", title: "Rotate turrets left (Z)", area: "al" },
+  { action: "aimLeft", label: "⟲", title: "Rotate turrets or steer missile left (Z / J)", area: "al" },
   { action: "thrust", label: "▲", title: "Thrust (W / ↑)", area: "th" },
-  { action: "aimRight", label: "⟳", title: "Rotate turrets right (X)", area: "ar" },
+  { action: "aimRight", label: "⟳", title: "Rotate turrets or steer missile right (X / K)", area: "ar" },
   { action: "left", label: "◀", title: "Turn left (A / ←)", area: "tl" },
   { action: "fire", label: "FIRE", title: "Fire (Space)", area: "fi" },
   { action: "right", label: "▶", title: "Turn right (D / →)", area: "tr" },
+  { action: "boost", label: "BOOST", title: "Boost (Shift)", area: "bo" },
 ];
 
 /**

@@ -2,10 +2,13 @@ import {
   SERVER_PORT,
   DEFAULT_TEAM,
   MAX_ARMOR,
+  MISSILE_CAPACITY,
   TEAM_COLORS,
   UPGRADE_DEFINITIONS,
+  WEAPON_DEFINITIONS,
   isTeamColor,
   isUpgradeAttribute,
+  isWeaponType,
   upgradeValue,
   type ClientMessage,
   type InputState,
@@ -37,12 +40,18 @@ const infoName = document.getElementById("info-name") as HTMLElement;
 const infoTeam = document.getElementById("info-team") as HTMLElement;
 const infoHp = document.getElementById("info-hp") as HTMLElement;
 const infoPoints = document.getElementById("info-points") as HTMLElement;
+const infoWeapon = document.getElementById("info-weapon") as HTMLElement;
+const infoBoost = document.getElementById("info-boost") as HTMLElement;
 const hpBar = document.getElementById("hp-bar") as HTMLElement;
 const hpFill = document.getElementById("hp-fill") as HTMLElement;
 const armorBar = document.getElementById("armor-bar") as HTMLElement;
 const armorFill = document.getElementById("armor-fill") as HTMLElement;
 const infoArmor = document.getElementById("info-armor") as HTMLElement;
 const infoArmorThreshold = document.getElementById("info-armor-threshold") as HTMLElement;
+
+/** Holding an aim key turns the turret continuously after the initial 2° nudge. */
+const AIM_HOLD_DELAY_MS = 150;
+const AIM_HOLD_RATE = Math.PI / 2; // rad/s
 
 const NAME_KEY = "star-defender.pilot-name";
 const TEAM_KEY = "star-defender.team";
@@ -150,15 +159,27 @@ const AIM_BUTTON_RATE = 1.6; // rad/s
 const AIM_SEND_INTERVAL = 1 / 30; // s; keeps held rotation at the server tick rate
 let shipAngle: number | undefined;
 let mouseFire = false;
+const CLOCKWISE_KEYS = ["KeyX", "KeyK"];
+const COUNTERCLOCKWISE_KEYS = ["KeyZ", "KeyJ"];
+const aimKeyDownAt = new Map<string, number>();
+let lastFrame: number | undefined;
+
+function aimTurn(): -1 | 0 | 1 {
+  const clockwise = holds.isHeld("aimRight") || CLOCKWISE_KEYS.some((key) => aimKeyDownAt.has(key));
+  const counterclockwise = holds.isHeld("aimLeft") || COUNTERCLOCKWISE_KEYS.some((key) => aimKeyDownAt.has(key));
+  return clockwise === counterclockwise ? 0 : clockwise ? 1 : -1;
+}
 
 function currentInput(): InputState {
   const left = keys.has("ArrowLeft") || keys.has("KeyA") || holds.isHeld("left");
   const right = keys.has("ArrowRight") || keys.has("KeyD") || holds.isHeld("right");
   return {
     thrust: keys.has("ArrowUp") || keys.has("KeyW") || holds.isHeld("thrust"),
+    boost: keys.has("ShiftLeft") || keys.has("ShiftRight") || holds.isHeld("boost"),
     turn: left === right ? 0 : left ? -1 : 1,
     fire: keys.has("Space") || mouseFire || holds.isHeld("fire"),
-    aimAngle: aim.angle,
+    aimOffset: aim.offset,
+    steer: aimTurn(),
   };
 }
 
@@ -168,9 +189,11 @@ function sendInput(): void {
   if (
     lastSent &&
     lastSent.thrust === input.thrust &&
+    lastSent.boost === input.boost &&
     lastSent.turn === input.turn &&
     lastSent.fire === input.fire &&
-    lastSent.aimAngle === input.aimAngle
+    lastSent.aimOffset === input.aimOffset &&
+    lastSent.steer === input.steer
   ) {
     return;
   }
@@ -190,7 +213,9 @@ function releaseOnScreenControls(): void {
 }
 
 const CONTROL_KEYS = new Set([
-  "ArrowUp", "ArrowLeft", "ArrowRight", "ArrowDown", "KeyW", "KeyA", "KeyD", "Space", "KeyX", "KeyZ",
+  "ArrowUp", "ArrowLeft", "ArrowRight", "ArrowDown", "KeyW", "KeyA", "KeyD", "Space", "KeyC", "KeyL",
+  "ShiftLeft", "ShiftRight",
+  ...CLOCKWISE_KEYS, ...COUNTERCLOCKWISE_KEYS,
 ]);
 window.addEventListener("keydown", (e) => {
   if (e.code === "Escape" && upgradeMenuOpen) {
@@ -206,9 +231,15 @@ window.addEventListener("keydown", (e) => {
   if (!myId || !CONTROL_KEYS.has(e.code)) return;
   if (e.code === "Space" && e.target instanceof HTMLButtonElement) return;
   e.preventDefault();
-  if (e.code === "KeyX" || e.code === "KeyZ") {
+  if (e.code === "KeyC" || e.code === "KeyL") {
     if (e.repeat) return;
-    aim.nudge(e.code === "KeyX" ? 1 : -1, shipAngle);
+    aim.reset();
+  } else if (CLOCKWISE_KEYS.includes(e.code) || COUNTERCLOCKWISE_KEYS.includes(e.code)) {
+    if (e.repeat || aimKeyDownAt.has(e.code)) return;
+    const previousTurn = aimTurn();
+    aimKeyDownAt.set(e.code, performance.now());
+    const turn = aimTurn();
+    if (turn !== 0 && turn !== previousTurn) aim.nudge(turn);
   } else {
     keys.add(e.code);
   }
@@ -217,10 +248,12 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("keyup", (e) => {
   if (!myId) return;
   keys.delete(e.code);
+  aimKeyDownAt.delete(e.code);
   sendInput();
 });
 window.addEventListener("blur", () => {
   keys.clear();
+  aimKeyDownAt.clear();
   releaseOnScreenControls();
   mouseFire = false;
   aim.resetMotion();
@@ -228,7 +261,9 @@ window.addEventListener("blur", () => {
 });
 
 canvas.addEventListener("pointermove", (e) => {
-  if (myId && !upgradeMenuOpen && e.pointerType === "mouse") aim.move(e.movementX, e.movementY, e.timeStamp);
+  if (myId && !upgradeMenuOpen && e.pointerType === "mouse" && shipAngle !== undefined) {
+    aim.move(e.movementX, e.movementY, e.timeStamp, shipAngle);
+  }
 });
 canvas.addEventListener("pointerleave", () => aim.resetMotion());
 canvas.addEventListener("pointerdown", (e) => {
@@ -278,11 +313,11 @@ function showLogin(message: string): void {
   setUpgradeMenuOpen(false);
   lastSent = undefined;
   keys.clear();
+  aimKeyDownAt.clear();
   releaseOnScreenControls();
   mouseFire = false;
   shipAngle = undefined;
-  aim.angle = undefined;
-  aim.resetMotion();
+  aim.reset();
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   renderer.reset();
   statusEl.textContent = message;
@@ -300,6 +335,7 @@ function setUpgradeMenuOpen(open: boolean): void {
   if (upgradeMenuOpen) {
     upgradeStatus.textContent = "";
     keys.clear();
+    aimKeyDownAt.clear();
     releaseOnScreenControls();
     mouseFire = false;
     aim.resetMotion();
@@ -326,15 +362,28 @@ function showPilotInfo(me: ShipState | undefined): void {
   armorFill.style.width = `${(armor / MAX_ARMOR) * 100}%`;
   armorBar.setAttribute("aria-valuenow", String(Number(armor.toFixed(1))));
   armorBar.setAttribute("aria-valuemax", String(MAX_ARMOR));
-  if (!me) infoPoints.textContent = "-";
+  if (!me) {
+    infoPoints.textContent = "-";
+    infoWeapon.textContent = "-";
+    infoBoost.textContent = "-";
+  }
 }
 
 function updateUpgradeMenu(progress: PlayerProgression): void {
   playerProgression = progress;
   infoPoints.textContent = String(progress.skillPoints);
+  infoBoost.textContent = progress.boostCharge === 1 ? "Ready" : `${Math.floor(progress.boostCharge * 100)}%`;
+  const weapon = WEAPON_DEFINITIONS[progress.weapon].label;
+  const ammo = progress.weapon === "missile" ? ` ${progress.missiles}/${MISSILE_CAPACITY}` : "";
+  infoWeapon.textContent = `${weapon}${ammo}${progress.inBase ? " (offline)" : ""}`;
   upgradeToggle.classList.toggle("hidden", !progress.inBase);
   if (!progress.inBase) setUpgradeMenuOpen(false);
   upgradePoints.textContent = String(progress.skillPoints);
+  for (const button of upgradePanel.querySelectorAll<HTMLButtonElement>("[data-weapon]")) {
+    const selected = button.dataset.weapon === progress.weapon;
+    button.disabled = !progress.inBase;
+    button.setAttribute("aria-pressed", String(selected));
+  }
   for (const [attribute, definition] of Object.entries(UPGRADE_DEFINITIONS)) {
     if (!isUpgradeAttribute(attribute)) continue;
     const key = attribute;
@@ -369,6 +418,19 @@ for (const button of upgradePanel.querySelectorAll<HTMLButtonElement>("[data-ref
     const attribute = button.dataset.refund;
     if (!ws || ws.readyState !== WebSocket.OPEN || !isUpgradeAttribute(attribute)) return;
     const msg: ClientMessage = { type: "refund", attribute };
+    ws.send(JSON.stringify(msg));
+  });
+}
+
+for (const button of upgradePanel.querySelectorAll<HTMLButtonElement>("[data-weapon]")) {
+  const weapon = button.dataset.weapon;
+  if (isWeaponType(weapon)) {
+    button.textContent = WEAPON_DEFINITIONS[weapon].label;
+    button.title = WEAPON_DEFINITIONS[weapon].description;
+  }
+  button.addEventListener("click", () => {
+    if (!ws || ws.readyState !== WebSocket.OPEN || !isWeaponType(weapon)) return;
+    const msg: ClientMessage = { type: "weapon", weapon };
     ws.send(JSON.stringify(msg));
   });
 }
@@ -430,7 +492,16 @@ function connect(): void {
       renderer.playerCount = msg.ships.length;
       renderer.respawnIn = msg.respawnIn;
       // A server that predates explosions omits the field.
-      renderer.pushSnapshot(msg.ships, msg.asteroids, msg.shots, msg.explosions ?? [], msg.time);
+      renderer.pushSnapshot(
+        msg.ships,
+        msg.asteroids,
+        msg.shots,
+        msg.explosions ?? [],
+        msg.time,
+        performance.now(),
+        msg.missiles ?? [],
+        msg.beams ?? [],
+      );
       updateUpgradeMenu(msg.player);
     } else if (msg.type === "upgrade-result") {
       upgradeStatus.textContent = msg.success
@@ -438,6 +509,8 @@ function connect(): void {
         : msg.reason === "outside-base"
           ? "Upgrades are only available inside your team base."
           : "You have no skillpoints remaining.";
+    } else if (msg.type === "weapon-result") {
+      upgradeStatus.textContent = msg.success ? "" : "Weapons can only be changed inside your team base.";
     } else if (msg.type === "refund-result") {
       upgradeStatus.textContent = msg.success
         ? ""
@@ -463,27 +536,31 @@ function connect(): void {
 
 connect();
 
-let lastFrameTime = performance.now();
 let aimHeldTime = 0;
 
-function frame(): void {
-  const now = performance.now();
-  const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
-  lastFrameTime = now;
+function frame(now: number): void {
+  const elapsed = lastFrame === undefined ? 0 : Math.min(now - lastFrame, 100) / 1000;
+  lastFrame = now;
+  const turn = aimTurn();
   if (myId) {
-    // Held on-screen aim buttons rotate the turrets steadily, sent at no more than the server tick rate.
-    const direction = (holds.isHeld("aimRight") ? 1 : 0) - (holds.isHeld("aimLeft") ? 1 : 0);
-    if (direction !== 0) {
-      aimHeldTime += dt;
+    const touchAim = turn !== 0 && holds.isHeld(turn === 1 ? "aimRight" : "aimLeft");
+    if (touchAim) {
+      aimHeldTime += elapsed;
       if (aimHeldTime >= AIM_SEND_INTERVAL) {
-        aim.nudge(direction as -1 | 1, shipAngle, AIM_BUTTON_RATE * aimHeldTime);
+        aim.rotate(turn * AIM_BUTTON_RATE * aimHeldTime);
         aimHeldTime = 0;
       }
     } else {
       aimHeldTime = 0;
+      if (turn !== 0) {
+        const activeKeys = turn === 1 ? CLOCKWISE_KEYS : COUNTERCLOCKWISE_KEYS;
+        const downAt = Math.min(...activeKeys.map((key) => aimKeyDownAt.get(key) ?? Infinity));
+        const held = Math.min(elapsed, Math.max(0, now - downAt - AIM_HOLD_DELAY_MS) / 1000);
+        if (held > 0) aim.rotate(turn * AIM_HOLD_RATE * held);
+      }
     }
-    if (lastSent?.aimAngle !== aim.angle) sendInput();
-    renderer.draw(myId, now, aim.angle);
+    if (lastSent?.aimOffset !== aim.offset) sendInput();
+    renderer.draw(myId, now, aim.offset);
   }
   requestAnimationFrame(frame);
 }

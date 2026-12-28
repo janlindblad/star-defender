@@ -16,7 +16,7 @@ test("ship interpolation preserves state fields and interpolates velocity, throt
     armor: 30,
     armorThreshold: 5,
     throttle: 0.4,
-    aimAngle: 0,
+    aimOffset: 0,
   };
   const after: ShipState = {
     ...before,
@@ -28,7 +28,7 @@ test("ship interpolation preserves state fields and interpolates velocity, throt
     armor: 20,
     armorThreshold: 4.5,
     throttle: 1,
-    aimAngle: Math.PI / 2,
+    aimOffset: -Math.PI / 2,
   };
 
   assert.deepEqual(interpolateShip(before, after, 0.5), {
@@ -37,6 +37,6 @@ test("ship interpolation preserves state fields and interpolates velocity, throt
     velocity: { x: 30, y: 0 },
     angle: Math.PI / 4,
     throttle: 0.7,
-    aimAngle: Math.PI / 4,
+    aimOffset: -Math.PI / 4,
   });
 });

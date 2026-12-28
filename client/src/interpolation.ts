@@ -4,6 +4,7 @@ import {
   wrap,
   wrapDelta,
   type AsteroidState,
+  type MissileState,
   type ShipState,
   type Vec2,
 } from "@star-defender/shared";
@@ -30,7 +31,7 @@ export function interpolateShip(a: ShipState, b: ShipState, t: number): ShipStat
     },
     angle: lerpAngle(a.angle, b.angle, t),
     throttle: a.throttle + (b.throttle - a.throttle) * t,
-    aimAngle: lerpAngle(a.aimAngle ?? a.angle, b.aimAngle ?? b.angle, t),
+    aimOffset: lerpAngle(a.aimOffset, b.aimOffset, t),
   };
 }
 
@@ -40,4 +41,8 @@ export function interpolateAsteroid(a: AsteroidState, b: AsteroidState, t: numbe
     pos: interpolatePosition(a.pos, b.pos, t),
     angle: lerpAngle(a.angle, b.angle, t),
   };
+}
+
+export function interpolateMissile(a: MissileState, b: MissileState, t: number): MissileState {
+  return { ...b, pos: interpolatePosition(a.pos, b.pos, t), angle: lerpAngle(a.angle, b.angle, t) };
 }

@@ -1,6 +1,7 @@
 import {
   EXPLOSION_DURATION_MS,
   EXPLOSION_REACH,
+  LASER_BOUNCE_LOSS,
   MAX_HP,
   SHIP_RADIUS,
   SHOT_RADIUS,
@@ -14,13 +15,16 @@ import {
   wrap,
   wrapDelta,
   type AsteroidState,
+  type BeamState,
   type ExplosionState,
+  type MissileState,
   type ShipState,
   type ShotState,
 } from "@star-defender/shared";
 
 import { drawExplosion } from "./explosion";
-import { interpolateAsteroid, interpolatePosition, interpolateShip } from "./interpolation";
+import { interpolateAsteroid, interpolateMissile, interpolatePosition, interpolateShip } from "./interpolation";
+import stationUrl from "../../assets/station.svg";
 import {
   SHIP_SPRITE_HEIGHT,
   SHIP_SPRITE_WIDTH,
@@ -39,12 +43,16 @@ const MAX_FLAME_LENGTH = 140;
 /** The plasma trail is drawn relative to the engine nozzles, which sit at the rear of the hull (half its length). */
 const ENGINE_OFFSET = (SHIP_RADIUS * HULL_LENGTH_IN_RADII) / 2 - 8;
 const STAR_CELL = 128;
+const stationImage = new Image();
+stationImage.src = stationUrl;
 
 interface Snapshot {
   time: number;
   ships: Map<string, ShipState>;
   asteroids: Map<string, AsteroidState>;
   shots: Map<string, ShotState>;
+  missiles: Map<string, MissileState>;
+  beams: BeamState[];
 }
 
 function hash(x: number, y: number): number {
@@ -93,6 +101,8 @@ export class Renderer {
     explosions: ExplosionState[],
     serverTime: number,
     arrival = performance.now(),
+    missiles: MissileState[] = [],
+    beams: BeamState[] = [],
   ): void {
     const time = this.timeline.stamp(serverTime, arrival);
     this.snapshots.push({
@@ -100,6 +110,8 @@ export class Renderer {
       ships: new Map(ships.map((s) => [s.id, s])),
       asteroids: new Map(asteroids.map((asteroid) => [asteroid.id, asteroid])),
       shots: new Map(shots.map((shot) => [shot.id, shot])),
+      missiles: new Map(missiles.map((missile) => [missile.id, missile])),
+      beams,
     });
     if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
     // An effect is reported on every update while it lasts; remember when it started, on the smoothed timeline.
@@ -136,10 +148,12 @@ export class Renderer {
     ships: ShipState[];
     asteroids: AsteroidState[];
     shots: ShotState[];
+    missiles: MissileState[];
+    beams: BeamState[];
     time: number;
   } {
     const snaps = this.snapshots;
-    if (snaps.length === 0) return { ships: [], asteroids: [], shots: [], time: 0 };
+    if (snaps.length === 0) return { ships: [], asteroids: [], shots: [], missiles: [], beams: [], time: 0 };
     const t = this.timeline.renderTime(now);
     let i = snaps.length - 1;
     while (i > 0 && snaps[i].time > t) i--;
@@ -150,6 +164,8 @@ export class Renderer {
         ships: [...a.ships.values()],
         asteroids: [...a.asteroids.values()],
         shots: [...a.shots.values()],
+        missiles: [...a.missiles.values()],
+        beams: a.beams,
         time: t,
       };
     }
@@ -169,6 +185,11 @@ export class Renderer {
         const prev = a.shots.get(shot.id);
         return prev ? { ...shot, pos: interpolatePosition(prev.pos, shot.pos, alpha) } : shot;
       }),
+      missiles: [...b.missiles.values()].map((missile) => {
+        const prev = a.missiles.get(missile.id);
+        return prev ? interpolateMissile(prev, missile, alpha) : missile;
+      }),
+      beams: alpha < 0.5 ? a.beams : b.beams,
     };
   }
 
@@ -197,7 +218,7 @@ export class Renderer {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const { ships, asteroids, shots, time } = this.sample(now);
+    const { ships, asteroids, shots, missiles, beams, time } = this.sample(now);
     const me = ships.find((s) => s.id === myId);
     if (!me) return;
     // Fit the square logical viewport into the window, centered on the player's ship.
@@ -224,8 +245,70 @@ export class Renderer {
       ctx.arc(wrapDelta(pos.x - cam.x, WORLD_WIDTH), wrapDelta(pos.y - cam.y, WORLD_HEIGHT), SHOT_RADIUS, 0, Math.PI * 2);
       ctx.fill();
     }
+    for (const missile of missiles) this.drawMissile(missile, cam.x, cam.y);
+    for (const beam of beams) this.drawBeam(beam, cam.x, cam.y);
     this.drawExplosions(time, cam.x, cam.y);
     this.drawHud(me);
+  }
+
+  private drawMissile(missile: MissileState, camX: number, camY: number): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(wrapDelta(missile.pos.x - camX, WORLD_WIDTH), wrapDelta(missile.pos.y - camY, WORLD_HEIGHT));
+    ctx.rotate(missile.angle);
+    ctx.globalCompositeOperation = "lighter";
+    const flame = ctx.createLinearGradient(-30, 0, -8, 0);
+    flame.addColorStop(0, "rgba(255,120,30,0)");
+    flame.addColorStop(1, "rgba(255,220,120,0.9)");
+    ctx.fillStyle = flame;
+    ctx.beginPath();
+    ctx.moveTo(-8, -3);
+    ctx.lineTo(-30, 0);
+    ctx.lineTo(-8, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = "#dde3ea";
+    ctx.beginPath();
+    ctx.moveTo(10, 0);
+    ctx.lineTo(4, -3);
+    ctx.lineTo(-8, -3);
+    ctx.lineTo(-8, 3);
+    ctx.lineTo(4, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#e33";
+    ctx.fillRect(-9, -5, 4, 10);
+    ctx.restore();
+  }
+
+  /** A laser beam in its team's color, thinning after each bounce. */
+  private drawBeam(beam: BeamState, camX: number, camY: number): void {
+    const { ctx } = this;
+    const [start] = beam.points;
+    if (!start) return;
+    const offsetX = wrapDelta(start.x - camX, WORLD_WIDTH) - start.x;
+    const offsetY = wrapDelta(start.y - camY, WORLD_HEIGHT) - start.y;
+    const flicker = 0.85 + Math.random() * 0.15;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineCap = "round";
+    let potency = 1;
+    for (let i = 1; i < beam.points.length; i++) {
+      const a = beam.points[i - 1];
+      const b = beam.points[i];
+      for (const [width, color] of [[7 * potency, TEAM_COLORS[beam.team]], [2 * potency, "#fff"]] as const) {
+        ctx.globalAlpha = (width > 3 ? 0.45 : 0.9) * potency * flicker;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(a.x + offsetX, a.y + offsetY);
+        ctx.lineTo(b.x + offsetX, b.y + offsetY);
+        ctx.stroke();
+      }
+      potency *= 1 - LASER_BOUNCE_LOSS;
+    }
+    ctx.restore();
   }
 
   private drawExplosions(time: number, camX: number, camY: number): void {
@@ -266,6 +349,10 @@ export class Renderer {
       const x = wrapDelta(base.x - camX, WORLD_WIDTH);
       const y = wrapDelta(base.y - camY, WORLD_HEIGHT);
       const color = TEAM_COLORS[base.team];
+      if (stationImage.complete && stationImage.naturalWidth > 0) {
+        const size = TEAM_BASE_RADIUS * 1.8;
+        ctx.drawImage(stationImage, x - size / 2, y - size / 2, size, size);
+      }
       ctx.beginPath();
       ctx.arc(x, y, TEAM_BASE_RADIUS, 0, Math.PI * 2);
       ctx.fillStyle = `${color}18`;
@@ -355,7 +442,7 @@ export class Renderer {
       ctx.fillStyle = TEAM_COLORS[s.team];
       ctx.fill();
     }
-    const aimOffset = (localAim ?? s.aimAngle ?? s.angle) - s.angle;
+    const aimOffset = localAim ?? s.aimOffset;
     this.drawTurrets(s.id, aimOffset);
     if (localAim !== undefined) {
       ctx.rotate(aimOffset);

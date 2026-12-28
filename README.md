@@ -24,12 +24,14 @@ Open the client, enter a pilot name, pick a team from the color palette and laun
 The palette shows how many players are online on each team, and your browser remembers your pilot name and team across reloads.
 Controls: **W / ↑** thrust, **A / ←** and **D / →** turn, **Space** or **left mouse button** fire
 (hold to fire at your shot rate). Flick the mouse or trackpad to aim the turrets without turning the ship.
-Aim follows the direction of the flick, not the cursor position, and stays set until you aim again.
-Tap **X** to nudge clockwise or **Z** to nudge counterclockwise by 2°. Until you aim, the turrets point
-along the ship's heading. **Lock pointer** lets you aim past the edges of the screen; **Esc** releases it.
-The same flight controls are available as on-screen hold-to-use buttons (thrust, turn, fire, rotate turrets) for touch
-devices, on both sides of the game. Use any mix of keyboard, mouse and buttons; several fingers can hold different
-buttons at once.
+Aim follows the direction of the flick, not the cursor position, then keeps that angle relative to the hull as the ship turns.
+Tap **Z / J** to nudge counterclockwise or **X / K** to nudge clockwise by 2°; hold to keep rotating and steer
+a missile in flight. Press **C / L** to realign the turrets with the hull.
+**Lock pointer** lets you aim past the edges of the screen; **Esc** releases it.
+Press either **Shift** key (or tap **Boost**) for a forward burst, even without holding thrust. Stock boosters last
+0.75 s and take 5 s to recharge after a burst. Wait for **Ready**, then press again; holding the button does not repeat.
+The on-screen flight buttons support thrust, boosting, turning, firing, rotating turrets and steering missiles on touch devices.
+Use any mix of keyboard, mouse and buttons; several fingers can hold different buttons at once.
 Open several browser tabs to see multiple players in the same world.
 
 ### Layout
@@ -45,11 +47,24 @@ The eight color-coded team bases sit at equal intervals around a ring. Players j
 unoccupied spots inside their own base. If all spawn spots are blocked, they wait for one to open.
 Inside your own base, press **B** or use the **Upgrade** button to spend your six starting skillpoints.
 Players start at rank 10 in each attribute (including five free ranks). Hull, engine thrust, handling, top speed, shot fire rate, and
-shot damage each increase by 20% of their base value per point, with no rank limit. Base values have been
+shot damage each increase by 20% of their base value per point, with no rank limit. The same applies to boost duration,
+the extra top speed while boosting, and the recharge rate. Base values have been
 reduced by 50%.
 Use **Refund 1 point** to remove one rank from an attribute and return that skillpoint while in the base.
+The same menu picks your one weapon, which you keep until you change it there again:
+- **Cannon** (default): solid shots at your shot fire rate.
+- **Laser**: an instant beam, about a screen width long, that deals damage for as long as fire is held (shot damage ×
+  fire rate per second). It stops at the first ship and bounces off asteroids, the IAO and hostile shields up to twice,
+  losing 25% potency per bounce; it never breaks rocks.
+- **Missiles**: one in flight at a time, at moderate speed (plus your forward speed), steered with **Z / X** or **J / K**
+  at a limited turn rate. A missile explodes on impact (or after 4 s), dealing three times your shot damage to every
+  ship within reach, including yours and your teammates', and breaking nearby rocks; ships inside a team base are
+  shielded. You carry 10.
+
+Nothing can be fired inside your own base. While there, your hull is repaired at 10% per second and your missiles are restocked.
 Skillpoints are not earned during play yet.
 Only teammates can pass through the indestructible shield; other ships and asteroids bounce off without losing speed to the shield.
+The station and its docking bays are visual only: teammates can enter and leave through the shield as before.
 To change colors, use **Return to lobby** and launch again. The server status page at
 `http://localhost:8080/` can create and copy a join link for any team; a `?team=blue`
 parameter on a client URL selects that team over your saved choice (use `&team=blue` if the URL already has parameters).
@@ -64,6 +79,9 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   players' inputs and sends each player nearby ships, shots, and ordinary asteroids (plus a margin), measured across the seam.
 - The arena contains roughly one randomly placed asteroid per 600×600 world-unit area (about 46 total). They rotate,
   drift slowly or remain stationary, and physically push ships back on collision.
+- Boosting increases ramming impact through higher speed. Ramming can damage your ship as well as opponents.
+  Upgrade **Boost speed** above its starting rank to split or break ordinary asteroids with a fast, head-on hit
+  while boosting. The IAO cannot be broken.
 - One asteroid is the fast, indomitable IAO. It keeps its speed through collisions and collides with ships and
   asteroids at a 0.2 restitution coefficient. It continually faces the closest living player, but only retargets its
   velocity toward that player after collisions or when shot.
@@ -81,6 +99,7 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
 - Ships use a team-tinted [hull sprite](./assets/ship.svg) and [separate turret sprites](./assets/turrets),
   which rotate around their mounts to follow aim. Ships collide as circles of `SHIP_RADIUS` (32).
   After editing the [design sheet](./assets/ship-concepts.svg), run `npm run sync-ship` to regenerate the sprites.
+- Team bases use the top-down [station sprite](./assets/station.svg); the team-colored shield shows the actual base boundary.
 - The engine builds up while thrust is held: 30% of full thrust at first, reaching 100% after 1.5 s, and fading out
   0.3 s after release ([`shared/src/throttle.ts`](./shared/src/throttle.ts)). The server scales acceleration by this
   throttle and sends it with each ship; the client draws every ship's engine flame from it, so the flame grows as the

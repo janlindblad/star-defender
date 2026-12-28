@@ -5,6 +5,7 @@ import type {
   UpgradeAttribute,
   UpgradeFailureReason,
 } from "./upgrades";
+import type { WeaponType } from "./weapons";
 
 export const SERVER_PORT = 8080;
 
@@ -21,8 +22,8 @@ export interface ShipState {
   velocity: Vec2;
   /** Heading in radians; 0 points along +x, increasing clockwise on screen. */
   angle: number;
-  /** Turret heading in the same coordinate system as the hull. */
-  aimAngle: number;
+  /** Turret angle relative to the hull, increasing clockwise. */
+  aimOffset: number;
   /** Current hit points. A ship awaiting spawn has 0 HP and is only sent to its owner. */
   hp: number;
   /** Maximum hit points; varies with the ship's hull upgrades. */
@@ -53,7 +54,9 @@ export type ExplosionKind =
   /** A shot glancing off the indomitable asteroid. */
   | "ricochet"
   /** A ship hitting an asteroid hard. */
-  | "bump";
+  | "bump"
+  /** A missile detonating. */
+  | "missile";
 
 /** A short-lived effect in progress (a ship exploding, rock debris, ...); visual only, it never affects other objects. */
 export interface ExplosionState {
@@ -78,12 +81,35 @@ export interface ShotState {
   pos: Vec2;
 }
 
+export interface MissileState {
+  id: string;
+  pos: Vec2;
+  /** Heading in radians. */
+  angle: number;
+}
+
+/** A laser beam fired this tick. */
+export interface BeamState {
+  /** The firing ship's id. */
+  id: string;
+  team: TeamColor;
+  /**
+   * The beam's path: the muzzle, then each bounce, then where it ends. Coordinates are continuous
+   * (not wrapped), so a beam crossing the world seam may leave the [0, size) range.
+   */
+  points: Vec2[];
+}
+
 export interface InputState {
   thrust: boolean;
+  /** Press to start one full boost burst once the booster is charged. */
+  boost?: boolean;
   turn: -1 | 0 | 1;
   fire: boolean;
-  /** Absolute turret heading in [-π, π]; absent to aim along the hull. */
-  aimAngle?: number;
+  /** Turret angle relative to the hull in [-π, π]; absent to aim along the hull. */
+  aimOffset?: number;
+  /** Held X / K (1, clockwise) or Z / J (-1, counterclockwise); absent means 0. */
+  steer?: -1 | 0 | 1;
 }
 
 /** Messages sent from client to server. */
@@ -91,6 +117,7 @@ export type ClientMessage =
   | { type: "join"; name: string; team: TeamColor }
   | { type: "upgrade"; attribute: UpgradeAttribute }
   | { type: "refund"; attribute: UpgradeAttribute }
+  | { type: "weapon"; weapon: WeaponType }
   | ({ type: "input" } & InputState);
 
 /** Messages sent from server to client. */
@@ -102,6 +129,8 @@ export type ServerMessage =
   | { type: "upgrade-result"; attribute: UpgradeAttribute; success: false; reason: UpgradeFailureReason }
   | { type: "refund-result"; attribute: UpgradeAttribute; success: true }
   | { type: "refund-result"; attribute: UpgradeAttribute; success: false; reason: RefundFailureReason }
+  | { type: "weapon-result"; weapon: WeaponType; success: true }
+  | { type: "weapon-result"; weapon: WeaponType; success: false; reason: "outside-base" }
   /** Ships and asteroids visible to the receiving player (wrapped distance within their viewport). */
   | {
       type: "state";
@@ -113,6 +142,9 @@ export type ServerMessage =
       /** Effects in progress near the receiving player: ship explosions, rock debris, ... */
       explosions: ExplosionState[];
       shots: ShotState[];
+      missiles: MissileState[];
+      /** Laser beams being fired this tick. */
+      beams: BeamState[];
       /** Whole seconds until eligible to spawn; 0 means waiting for a clear spot. */
       respawnIn?: number;
       /** Private progression and base access state for the receiving player. */
