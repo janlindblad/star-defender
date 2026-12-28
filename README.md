@@ -61,6 +61,7 @@ The same menu picks your one weapon, which you keep until you change it there ag
 Nothing can be fired inside your own base. While there, your hull is repaired at 10% per second and your missiles are restocked.
 Skillpoints are not earned during play yet.
 Only teammates can pass through the indestructible shield; other ships and asteroids bounce off without losing speed to the shield.
+The station and its docking bays are visual only: teammates can enter and leave through the shield as before.
 To change colors, use **Return to lobby** and launch again. The server status page at
 `http://localhost:8080/` can create and copy a join link for any team; a `?team=blue`
 parameter on a client URL selects that team over your saved choice (use `&team=blue` if the URL already has parameters).
@@ -89,6 +90,7 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
 - Ships use a team-tinted [hull sprite](./assets/ship.svg) and [separate turret sprites](./assets/turrets),
   which rotate around their mounts to follow aim. Ships collide as circles of `SHIP_RADIUS` (32).
   After editing the [design sheet](./assets/ship-concepts.svg), run `npm run sync-ship` to regenerate the sprites.
+- Team bases use the top-down [station sprite](./assets/station.svg); the team-colored shield shows the actual base boundary.
 - The engine builds up while thrust is held: 30% of full thrust at first, reaching 100% after 1.5 s, and fading out
   0.3 s after release ([`shared/src/throttle.ts`](./shared/src/throttle.ts)). The server scales acceleration by this
   throttle and sends it with each ship; the client draws every ship's engine flame from it, so the flame grows as the

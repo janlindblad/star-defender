@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="hull" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#64798b"/>
+      <stop offset=".45" stop-color="#344657"/>
+      <stop offset="1" stop-color="#1b2b3a"/>
+    </linearGradient>
+    <linearGradient id="deck" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#293d4d"/>
+      <stop offset="1" stop-color="#121e2c"/>
+    </linearGradient>
+    <radialGradient id="core">
+      <stop stop-color="#d9f9ff"/>
+      <stop offset=".3" stop-color="#54d7fb"/>
+      <stop offset="1" stop-color="#116187"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Eight spokes and armored service modules surround an open flight deck. -->
+  <g stroke="#8193a1" stroke-width="3" stroke-linejoin="round">
+    <path d="M92 121 37 121 15 150 15 207 93 207 118 186zM420 121 475 121 497 150 497 207 419 207 394 186z" fill="url(#hull)"/>
+    <path d="M92 391 37 391 15 362 15 305 93 305 118 326zM420 391 475 391 497 362 497 305 419 305 394 326z" fill="url(#hull)"/>
+    <path d="M173 82 173 30 199 12 313 12 339 30 339 82 320 107H192z" fill="url(#hull)"/>
+    <path d="M173 430 173 482 199 500 313 500 339 482 339 430 320 405H192z" fill="url(#hull)"/>
+    <path d="M138 57 190 85 168 124 113 105zM374 57 322 85 344 124 399 105zM138 455 190 427 168 388 113 407zM374 455 322 427 344 388 399 407z" fill="url(#hull)"/>
+    <path d="M132 78H380L434 132V380L380 434H132L78 380V132z" fill="url(#hull)"/>
+    <path d="M143 103H369L409 143V369L369 409H143L103 369V143z" fill="#172735" stroke="#a3b4be" stroke-width="4"/>
+    <path d="M151 117H361L395 151V361L361 395H151L117 361V151z" fill="url(#deck)" stroke="#4d6474" stroke-width="3"/>
+  </g>
+
+  <!-- Central hangar deck and marked docking positions. -->
+  <path d="M135 157h242v198H135z" fill="#223543" stroke="#718491" stroke-width="2"/>
+  <path d="M146 167h220v178H146z" fill="#293d49" stroke="#111e2a" stroke-width="5"/>
+  <g fill="#152938" stroke="#8fa3ad" stroke-width="2">
+    <path d="M151 170h61v50h-61zM300 170h61v50h-61zM151 292h61v50h-61zM300 292h61v50h-61z"/>
+  </g>
+  <g fill="none" stroke="#e1ae53" stroke-width="2" opacity=".8">
+    <path d="M158 177h47v36h-47zM307 177h47v36h-47zM158 299h47v36h-47zM307 299h47v36h-47z"/>
+    <path d="M181.5 177v36m-23.5-18h47M330.5 177v36m-23.5-18h47M181.5 299v36m-23.5-18h47M330.5 299v36m-23.5-18h47" opacity=".5"/>
+  </g>
+  <g fill="none" stroke="#98dff5" stroke-width="2" opacity=".8">
+    <path d="M234 170v52m44-52v52M234 290v52m44-52v52"/>
+    <path d="M223 240h66M223 272h66" stroke-dasharray="7 7"/>
+  </g>
+  <circle cx="256" cy="256" r="20" fill="#182b38" stroke="#7896a3" stroke-width="3"/>
+  <circle cx="256" cy="256" r="10" fill="url(#core)"/>
+
+  <!-- Recessed hangar entrances and blue approach lights. -->
+  <g fill="#101c29" stroke="#7d95a2" stroke-width="3">
+    <path d="M222 102h68v28h-68zM222 382h68v28h-68z"/>
+    <path d="M102 222h28v68h-28zM382 222h28v68h-28z"/>
+  </g>
+  <g fill="none" stroke="#66dbff" stroke-width="4">
+    <path d="M226 130v-22h60v22M226 382v22h60v-22"/>
+    <path d="M130 226h-22v60h22M382 226h22v60h-22"/>
+  </g>
+  <g fill="#83e7ff">
+    <path d="M183 91h28v4h-28zM301 91h28v4h-28zM183 417h28v4h-28zM301 417h28v4h-28z"/>
+    <path d="M91 183h4v28h-4zM91 301h4v28h-4zM417 183h4v28h-4zM417 301h4v28h-4z"/>
+  </g>
+
+  <!-- Armored panel seams and service lights. -->
+  <g fill="none" stroke="#a7bac3" stroke-width="2" opacity=".5">
+    <path d="M26 156h52m-52 15h52m-52 15h52M434 156h52m-52 15h52m-52 15h52"/>
+    <path d="M26 326h52m-52 15h52m-52 15h52M434 326h52m-52 15h52m-52 15h52"/>
+    <path d="M191 40h130M191 54h130M191 472h130M191 458h130"/>
+    <path d="M134 93l15 18m229-18-15 18M134 419l15-18m229 18-15-18"/>
+  </g>
+  <g fill="#ffc16b">
+    <circle cx="48" cy="141" r="3"/><circle cx="464" cy="141" r="3"/>
+    <circle cx="48" cy="371" r="3"/><circle cx="464" cy="371" r="3"/>
+    <circle cx="208" cy="27" r="3"/><circle cx="304" cy="27" r="3"/>
+    <circle cx="208" cy="485" r="3"/><circle cx="304" cy="485" r="3"/>
+  </g>
+</svg>
