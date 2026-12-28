@@ -26,17 +26,34 @@ export interface AsteroidState {
   indomitable: boolean;
 }
 
-/** A ship explosion in progress; a visual effect only, it never affects other objects. */
+/** What an explosion effect depicts. */
+export type ExplosionKind =
+  /** A ship destroyed. */
+  | "ship"
+  /** An asteroid hit by a shot and split in two. */
+  | "rockSplit"
+  /** An asteroid hit by a shot and removed. */
+  | "rockBreak"
+  /** A shot glancing off the indomitable asteroid. */
+  | "ricochet"
+  /** A ship hitting an asteroid hard. */
+  | "bump";
+
+/** A short-lived effect in progress (a ship exploding, rock debris, ...); visual only, it never affects other objects. */
 export interface ExplosionState {
   /** Unique per explosion; also seeds the randomized look of the effect. */
   id: number;
-  /** Where the ship was destroyed. */
+  kind: ExplosionKind;
+  /** Rough radius of what was hit or destroyed, in world units; the effect scales with it. */
+  size: number;
+  /** Where it happened. */
   pos: Vec2;
-  /** The ship's velocity when destroyed; the blast drifts along with it. */
+  /** The velocity of the thing it happened to; the effect drifts along with it. */
   vx: number;
   vy: number;
-  team: TeamColor;
-  /** Milliseconds since the ship was destroyed. */
+  /** The destroyed ship's team; null for rock effects. */
+  team: TeamColor | null;
+  /** Milliseconds since it started. */
   age: number;
 }
 
@@ -68,7 +85,7 @@ export type ServerMessage =
       time: number;
       ships: ShipState[];
       asteroids: AsteroidState[];
-      /** Ship explosions in progress near the receiving player. */
+      /** Effects in progress near the receiving player: ship explosions, rock debris, ... */
       explosions: ExplosionState[];
       shots: ShotState[];
       /** Whole seconds until eligible to spawn; 0 means waiting for a clear spot. */

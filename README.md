@@ -57,6 +57,9 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   `SHIP_RADIUS` (32). `ship.svg` is generated from the ship on the design sheet
   [`assets/ship-concepts.svg`](./assets/ship-concepts.svg): after editing the sheet, run `npm run sync-ship`
   (a test fails if the two are out of sync).
-- A destroyed ship explodes for 3 s (flash, fireball, shockwave, sparks, fragments, smoke). The server reports each
-  running explosion to nearby players with its age; it is purely visual and never affects ships or asteroids.
-  See [`client/src/explosion.ts`](./client/src/explosion.ts).
+- A destroyed ship explodes for 3 s (flash, fireball, shockwave, sparks, fragments, smoke). Shots that split or remove an
+  asteroid throw out a smaller, quieter burst of rock chips and dust (1 s / 1.5 s), a shot glancing off the
+  indomitable asteroid gives a brief spark, and a hard ship-asteroid hit raises a small dust puff. The server reports
+  each running effect to nearby players with its kind and age; they are purely visual and never affect ships or
+  asteroids. See [`client/src/explosion.ts`](./client/src/explosion.ts) and
+  [`client/src/rock-explosion.ts`](./client/src/rock-explosion.ts).

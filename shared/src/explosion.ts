@@ -1,10 +1,16 @@
-import type { Vec2 } from "./protocol";
+import type { ExplosionKind, Vec2 } from "./protocol";
 import { WORLD_HEIGHT, WORLD_WIDTH, wrap } from "./world";
 
-/** How long an explosion animation lasts. */
-export const EXPLOSION_DURATION_MS = 3000;
+/** How long each kind of explosion lasts. */
+export const EXPLOSION_DURATION_MS: Record<ExplosionKind, number> = {
+  ship: 3000,
+  rockSplit: 1000,
+  rockBreak: 1500,
+  ricochet: 400,
+  bump: 800,
+};
 
-/** Furthest distance from its center at which any part of an explosion is drawn. */
+/** Furthest distance from its center at which any part of any explosion is drawn. */
 export const EXPLOSION_REACH = 170;
 
 /** How quickly the drifting wreck loses its speed (1/s). */

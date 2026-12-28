@@ -1,32 +1,35 @@
-import { EXPLOSION_DURATION_MS, TEAM_COLORS, type TeamColor } from "@star-defender/shared";
+import {
+  DEFAULT_TEAM,
+  EXPLOSION_DURATION_MS,
+  TEAM_COLORS,
+  type ExplosionState,
+  type TeamColor,
+} from "@star-defender/shared";
+import { clamp01, easeOut, makeRandom, travel } from "./fx-util";
+import { drawRockBurst } from "./rock-explosion";
 
-const DURATION = EXPLOSION_DURATION_MS / 1000;
+const SHIP_DURATION = EXPLOSION_DURATION_MS.ship / 1000;
 
-/** Small seeded generator so every client draws the same explosion for the same id. */
-function makeRandom(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+/** Draws an effect centered on (x, y), `ageMs` after it started, in the style of its kind. */
+export function drawExplosion(
+  ctx: CanvasRenderingContext2D,
+  e: Pick<ExplosionState, "id" | "kind" | "size" | "team">,
+  ageMs: number,
+  x: number,
+  y: number,
+): void {
+  if (e.kind === "ship") drawShipExplosion(ctx, e.id, e.team ?? DEFAULT_TEAM, ageMs, x, y);
+  else drawRockBurst(ctx, e.kind, e.id, e.size, ageMs, x, y);
 }
 
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-const easeOut = (p: number) => 1 - (1 - p) * (1 - p);
-/** Distance covered after `t` seconds by something launched at `speed` and slowed by exponential drag `k`. */
-const travel = (speed: number, k: number, t: number) => (speed * (1 - Math.exp(-k * t))) / k;
-
 /**
- * Draws an explosion centered on (x, y), `ageMs` after it started: a flash, a fireball, a shockwave,
+ * Draws a ship explosion centered on (x, y), `ageMs` after it started: a flash, a fireball, a shockwave,
  * sparks and hull fragments (tinted in the ship's team color) and lingering smoke.
  *
  * Everything is a function of the age and the seeded random numbers, so there is no per-particle state.
  * Each stage draws its random numbers in a fixed order whether or not it is visible yet.
  */
-export function drawExplosion(
+function drawShipExplosion(
   ctx: CanvasRenderingContext2D,
   id: number,
   team: TeamColor,
@@ -35,7 +38,7 @@ export function drawExplosion(
   y: number,
 ): void {
   const t = ageMs / 1000;
-  if (t < 0 || t >= DURATION) return;
+  if (t < 0 || t >= SHIP_DURATION) return;
   const rand = makeRandom(Math.imul(id, 2654435761) + 12345);
   const teamColor = TEAM_COLORS[team];
 
@@ -60,7 +63,7 @@ function drawSmoke(ctx: CanvasRenderingContext2D, rand: () => number, t: number)
     const delay = 0.15 + rand() * 0.5;
     const local = t - delay;
     if (local <= 0) continue;
-    const p = local / (DURATION - delay);
+    const p = local / (SHIP_DURATION - delay);
     const d = dist + speed * local;
     const alpha = 0.34 * (1 - p) * Math.min(1, local / 0.35);
     const px = Math.cos(angle) * d;

@@ -536,14 +536,15 @@ test("a destroyed ship explodes for everyone nearby, for a few seconds, without 
   const seen = game.explosionsFor("bystander");
   assert.equal(seen.length, 1);
   assert.equal(seen[0].team, "red");
+  assert.equal(seen[0].kind, "ship");
   assert.ok(seen[0].age >= 0 && seen[0].age < 100);
   assert.ok(Math.hypot(seen[0].pos.x - 500 - 2 * SHIP_RADIUS, seen[0].pos.y - 500) < SHIP_RADIUS * 2);
   assert.equal(game.explosionsFor("victim").length, 1, "the destroyed player sees it too");
   assert.equal(game.explosionsFor("faraway").length, 0, "players far away are not told");
 
-  for (let i = 0; i < (EXPLOSION_DURATION_MS / 1000) * 30 - 2; i++) game.step(1 / 30);
+  for (let i = 0; i < (EXPLOSION_DURATION_MS.ship / 1000) * 30 - 2; i++) game.step(1 / 30);
   assert.equal(game.explosionsFor("bystander").length, 1, "still running just before the end");
-  assert.ok(game.explosionsFor("bystander")[0].age > EXPLOSION_DURATION_MS - 200);
+  assert.ok(game.explosionsFor("bystander")[0].age > EXPLOSION_DURATION_MS.ship - 200);
   for (let i = 0; i < 10; i++) game.step(1 / 30);
   assert.equal(game.explosionsFor("bystander").length, 0, "gone once the duration has passed");
 
@@ -560,4 +561,91 @@ test("a ship hit again after it was destroyed does not explode twice", () => {
   internals.damage(internals.ships.get("a"), 1000);
   assert.equal(game.explosionsFor("a").length, 1);
   assert.equal(internals.ships.get("a").hp, 0);
+});
+
+const idle = { thrust: false, turn: 0, fire: false } as const;
+
+/** One stationary asteroid at (1000, 500) and a shooter close enough to hit it with its first shot. */
+function shootAsteroid(radius: number, indomitable = false) {
+  const game = new Game();
+  const asteroids = game["asteroids"];
+  const target = indomitable ? asteroids[0] : asteroids[1];
+  Object.assign(target, { pos: { x: 1000, y: 500 }, radius, origin: { radius }, vx: 0, vy: 0 });
+  asteroids.splice(0, asteroids.length, target);
+  game.addShip("a", "A", { x: 1000 - radius - 42, y: 500, angle: 0 }, "red");
+  game.addShip("faraway", "Faraway", { x: 3000, y: 3000 }, "pink");
+  game.setInput("a", firing);
+  game.step(0.025);
+  game.setInput("a", idle);
+  return { game, target };
+}
+
+function runFor(game: Game, seconds: number): void {
+  for (let i = 0; i < Math.round(seconds * 30); i++) game.step(1 / 30);
+}
+
+test("a shot that splits an asteroid makes a small burst where it hit, visible only nearby", () => {
+  const { game, target } = shootAsteroid(60);
+  assert.equal(game["asteroids"].length, 2, "the rock split into two fragments");
+  assert.ok(!game["asteroids"].includes(target));
+  const [burst, ...others] = game.explosionsFor("a");
+  assert.equal(others.length, 0);
+  assert.equal(burst.kind, "rockSplit");
+  assert.equal(burst.size, 60);
+  assert.equal(burst.team, null);
+  const fromCenter = Math.hypot(burst.pos.x - 1000, burst.pos.y - 500);
+  assert.ok(fromCenter >= 59 && fromCenter < 72 && burst.pos.x < 1000, "on the side the shot came from");
+  assert.equal(game.explosionsFor("faraway").length, 0);
+
+  runFor(game, 0.9);
+  assert.equal(game.explosionsFor("a").length, 1, "still running at 0.9 s");
+  runFor(game, 0.2);
+  assert.equal(game.explosionsFor("a").length, 0, "over after 1 s");
+});
+
+test("a shot that removes a small asteroid makes a fuller burst on the rock, lasting 1.5 s", () => {
+  const { game } = shootAsteroid(34);
+  const [burst] = game.explosionsFor("a");
+  assert.equal(burst.kind, "rockBreak");
+  assert.equal(burst.size, 34);
+  assert.ok(Math.hypot(burst.pos.x - 1000, burst.pos.y - 500) < 1, "centered on the rock");
+  runFor(game, 1.4);
+  assert.equal(game.explosionsFor("a").length, 1);
+  runFor(game, 0.2);
+  assert.equal(game.explosionsFor("a").length, 0);
+});
+
+test("a shot glancing off the indomitable asteroid leaves it intact and gives a brief ricochet spark", () => {
+  const { game, target } = shootAsteroid(60, true);
+  assert.deepEqual(game["asteroids"], [target]);
+  const [spark] = game.explosionsFor("a");
+  assert.equal(spark.kind, "ricochet");
+  assert.ok(spark.pos.x < 1000);
+  runFor(game, 0.5);
+  assert.equal(game.explosionsFor("a").length, 0, "over after 0.4 s");
+});
+
+test("only a hard ship-asteroid hit throws up a dust puff, and not more than once in quick succession", () => {
+  const game = new Game();
+  const asteroids = game["asteroids"];
+  const rock = asteroids[1];
+  Object.assign(rock, { pos: { x: 1000, y: 500 }, radius: 50, origin: { radius: 50 }, vx: 0, vy: 0 });
+  asteroids.splice(0, asteroids.length, rock);
+  const touching = 1000 - 50 - SHIP_RADIUS - 1;
+  game.addShip("a", "A", { x: touching, y: 500, angle: 0, vx: 60 }, "red");
+
+  game.step(1 / 30);
+  assert.equal(game.explosionsFor("a").length, 0, "a gentle touch is quiet");
+
+  Object.assign(game["ships"].get("a")!, { x: touching, y: 500, vx: 300, vy: 0 });
+  game.step(1 / 30);
+  const [puff, ...rest] = game.explosionsFor("a");
+  assert.equal(rest.length, 0);
+  assert.equal(puff.kind, "bump");
+  assert.equal(puff.size, 50, "scales with the rock that was hit");
+  assert.ok(Math.hypot(puff.pos.x - 1000, puff.pos.y - 500) < 52 && puff.pos.x < 1000, "at the point of contact");
+
+  Object.assign(game["ships"].get("a")!, { x: touching, y: 500, vx: 300, vy: 0 });
+  game.step(1 / 30);
+  assert.equal(game.explosionsFor("a").length, 1, "a second hit within the cooldown adds nothing");
 });

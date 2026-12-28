@@ -121,9 +121,18 @@ export class Renderer {
       shots: new Map(shots.map((shot) => [shot.id, shot])),
     });
     if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
-    // An explosion is reported on every update while it lasts; remember when it started, on the smoothed timeline.
+    // An effect is reported on every update while it lasts; remember when it started, on the smoothed timeline.
+    // (Defaults cover a server that predates effect kinds: it only sent ship explosions.)
     for (const e of explosions) {
-      if (!this.explosions.has(e.id)) this.explosions.set(e.id, { ...e, start: time - e.age });
+      if (!this.explosions.has(e.id)) {
+        this.explosions.set(e.id, {
+          ...e,
+          kind: e.kind ?? "ship",
+          size: e.size ?? SHIP_RADIUS,
+          team: e.team ?? null,
+          start: time - e.age,
+        });
+      }
     }
   }
 
@@ -233,7 +242,7 @@ export class Renderer {
   private drawExplosions(time: number, camX: number, camY: number): void {
     for (const [id, e] of this.explosions) {
       const age = time - e.start;
-      if (age >= EXPLOSION_DURATION_MS) {
+      if (age >= EXPLOSION_DURATION_MS[e.kind]) {
         this.explosions.delete(id);
         continue;
       }
@@ -243,7 +252,7 @@ export class Renderer {
       const y = wrapDelta(center.y - camY, WORLD_HEIGHT);
       const reach = VIEW_SIZE / 2 + EXPLOSION_REACH;
       if (Math.abs(x) > reach || Math.abs(y) > reach) continue;
-      drawExplosion(this.ctx, id, e.team, age, x, y);
+      drawExplosion(this.ctx, e, age, x, y);
     }
   }
 
