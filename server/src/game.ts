@@ -305,6 +305,7 @@ export class Game {
   private hitAsteroid(index: number, shot: Shot, hit: Vec2): void {
     const asteroid = this.asteroids[index];
     if (asteroid.indomitable) {
+      this.aimIaoAtClosestPlayer(asteroid);
       this.addExplosion("ricochet", hit, asteroid.vx, asteroid.vy, RICOCHET_SIZE);
       return;
     }
@@ -406,9 +407,52 @@ export class Game {
 
   private moveAsteroids(dt: number): void {
     for (const asteroid of this.asteroids) {
-      asteroid.angle += asteroid.rotationSpeed * dt;
-      moveAgainstBases(asteroid.pos, asteroid, asteroid.radius, asteroid.vx * dt, asteroid.vy * dt);
+      if (asteroid.indomitable) this.faceIaoTowardClosestPlayer(asteroid);
+      else asteroid.angle += asteroid.rotationSpeed * dt;
+      const hitShield = moveAgainstBases(
+        asteroid.pos,
+        asteroid,
+        asteroid.radius,
+        asteroid.vx * dt,
+        asteroid.vy * dt,
+      );
+      if (asteroid.indomitable && hitShield) this.aimIaoAtClosestPlayer(asteroid);
+      if (asteroid.indomitable) this.faceIaoTowardClosestPlayer(asteroid);
     }
+  }
+
+  private closestPlayerDirection(iao: Asteroid): { dx: number; dy: number; distance: number } | undefined {
+    let closest: Ship | undefined;
+    let closestDistanceSquared = Infinity;
+    for (const ship of this.ships.values()) {
+      if (ship.hp <= 0) continue;
+      const dx = wrapDelta(ship.x - iao.pos.x, WORLD_WIDTH);
+      const dy = wrapDelta(ship.y - iao.pos.y, WORLD_HEIGHT);
+      const distanceSquared = dx * dx + dy * dy;
+      if (distanceSquared < closestDistanceSquared) {
+        closest = ship;
+        closestDistanceSquared = distanceSquared;
+      }
+    }
+    if (!closest || closestDistanceSquared === 0) return undefined;
+
+    const dx = wrapDelta(closest.x - iao.pos.x, WORLD_WIDTH);
+    const dy = wrapDelta(closest.y - iao.pos.y, WORLD_HEIGHT);
+    return { dx, dy, distance: Math.sqrt(closestDistanceSquared) };
+  }
+
+  private faceIaoTowardClosestPlayer(iao: Asteroid): void {
+    const direction = this.closestPlayerDirection(iao);
+    if (direction) iao.angle = Math.atan2(direction.dy, direction.dx);
+  }
+
+  private aimIaoAtClosestPlayer(iao: Asteroid): void {
+    const direction = this.closestPlayerDirection(iao);
+    if (!direction) return;
+
+    iao.angle = Math.atan2(direction.dy, direction.dx);
+    iao.vx = (direction.dx / direction.distance) * IAO_SPEED;
+    iao.vy = (direction.dy / direction.distance) * IAO_SPEED;
   }
 
   /** Asteroids are equal-mass circles with perfectly elastic (restitution 1) collisions. */
@@ -446,6 +490,8 @@ export class Game {
 
         moveAgainstBases(a.pos, a, a.radius, -nx * push, -ny * push);
         moveAgainstBases(b.pos, b, b.radius, nx * push, ny * push);
+        if (a.indomitable) this.aimIaoAtClosestPlayer(a);
+        if (b.indomitable) this.aimIaoAtClosestPlayer(b);
       }
     }
   }
@@ -533,6 +579,7 @@ export class Game {
       }
       const push = minDistance - distance;
       moveAgainstBases(ship, ship, SHIP_RADIUS, dx * push, dy * push, ship.team);
+      if (asteroid.indomitable) this.aimIaoAtClosestPlayer(asteroid);
       if (ship.hp <= 0) break;
     }
   }

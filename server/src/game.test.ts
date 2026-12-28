@@ -600,6 +600,76 @@ test("the IAO keeps its speed in asteroid collisions using 0.2 restitution", () 
   assert.ok(Math.abs(other.vx - 216) < 1e-9, "other asteroid should rebound with restitution 0.2");
 });
 
+test("the IAO faces the closest living player without changing velocity", () => {
+  const game = new Game();
+  const asteroids = game["asteroids"];
+  const iao = asteroids.find((asteroid) => asteroid.indomitable)!;
+  asteroids.splice(0, asteroids.length, iao);
+  iao.pos = { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 };
+  iao.vx = 60;
+  iao.vy = 80;
+  game.addShip("near", "Near", { x: iao.pos.x - 120, y: iao.pos.y + 160 });
+  game.addShip("far", "Far", { x: iao.pos.x + 220, y: iao.pos.y });
+
+  game.step(1 / 120);
+
+  const near = (game as any).ships.get("near");
+  assert.ok(Math.abs(iao.angle - Math.atan2(near.y - iao.pos.y, near.x - iao.pos.x)) < 1e-9);
+  assert.equal(iao.vx, 60);
+  assert.equal(iao.vy, 80);
+});
+
+test("the IAO retargets the closest player after an asteroid collision", () => {
+  const game = new Game();
+  const asteroids = game["asteroids"];
+  const iao = asteroids.find((asteroid) => asteroid.indomitable)!;
+  const other = asteroids.find((asteroid) => !asteroid.indomitable)!;
+  asteroids.splice(0, asteroids.length, iao, other);
+  iao.pos = { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 };
+  other.pos = { x: iao.pos.x + 59, y: iao.pos.y };
+  iao.radius = 30;
+  other.radius = 30;
+  iao.vx = 180;
+  iao.vy = 0;
+  other.vx = 0;
+  other.vy = 0;
+  game.addShip("target", "Target", { x: iao.pos.x, y: iao.pos.y + 200 });
+
+  game["collideAsteroids"]();
+
+  assert.ok(Math.abs(iao.angle - Math.PI / 2) < 1e-9);
+  assert.ok(Math.abs(iao.vx) < 1e-9);
+  assert.ok(Math.abs(iao.vy - 180) < 1e-9);
+});
+
+test("shooting the IAO retargets it toward the closest player", () => {
+  const game = new Game();
+  const asteroids = game["asteroids"];
+  const iao = asteroids.find((asteroid) => asteroid.indomitable)!;
+  asteroids.splice(0, asteroids.length, iao);
+  iao.pos = { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 };
+  iao.vx = 180;
+  iao.vy = 0;
+  game.addShip("shooter", "Shooter", { x: iao.pos.x + 300, y: iao.pos.y });
+  game.addShip("target", "Target", { x: iao.pos.x, y: iao.pos.y + 120 });
+  game["shots"].push({
+    id: "test-shot",
+    ownerId: "shooter",
+    team: "red",
+    pos: { ...iao.pos },
+    vx: 0,
+    vy: 0,
+    damage: 5,
+    remaining: 1,
+  });
+
+  game["moveShots"](1 / 120);
+
+  assert.ok(Math.abs(iao.angle - Math.PI / 2) < 1e-9);
+  assert.ok(Math.abs(iao.vx) < 1e-9);
+  assert.ok(Math.abs(iao.vy - 180) < 1e-9);
+});
+
 test("the IAO keeps its speed in ship collisions using 0.2 restitution", () => {
   const game = new Game();
   const asteroids = game["asteroids"];
@@ -619,9 +689,9 @@ test("the IAO keeps its speed in ship collisions using 0.2 restitution", () => {
   game.step(1 / 120);
 
   const ship = (game as any).ships.get("a");
-  assert.equal(iao.vx, 180);
+  assert.equal(iao.vx, -180);
   assert.equal(iao.vy, 0);
-  assert.ok(Math.abs(ship.vx - 156.2) < 1e-9, "ship rebound should use restitution 0.2");
+  assert.ok(Math.abs(ship.vx - -275.8) < 1e-9, "ship rebound should use restitution 0.2");
 });
 
 test("asteroids collide elastically and separate without overlapping", () => {

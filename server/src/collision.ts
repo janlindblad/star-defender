@@ -54,7 +54,7 @@ export function moveAgainstBases(
   dx: number,
   dy: number,
   team?: TeamColor,
-): void {
+): boolean {
   const reach = TEAM_BASE_RADIUS + radius;
   const travelSquared = dx * dx + dy * dy;
   for (const base of TEAM_BASES) {
@@ -87,8 +87,9 @@ export function moveAgainstBases(
     // Stay just outside the shield to keep roundoff from trapping outward motion.
     pos.x = wrap(base.x + nx * (reach + 1e-9), WORLD_WIDTH);
     pos.y = wrap(base.y + ny * (reach + 1e-9), WORLD_HEIGHT);
-    return;
+    return true;
   }
   pos.x = wrap(pos.x + dx, WORLD_WIDTH);
   pos.y = wrap(pos.y + dy, WORLD_HEIGHT);
+  return false;
 }

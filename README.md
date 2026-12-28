@@ -54,7 +54,8 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
 - The arena contains roughly one randomly placed asteroid per 600×600 world-unit area (about 46 total). They rotate,
   drift slowly or remain stationary, and physically push ships back on collision.
 - One asteroid is the fast, indomitable IAO. It keeps its speed through collisions and collides with ships and
-  asteroids at a 0.2 restitution coefficient.
+  asteroids at a 0.2 restitution coefficient. It continually faces the closest living player, but only retargets its
+  velocity toward that player after collisions or when shot.
 - Shots are solid dots that travel for up to three seconds. Enemy ships take damage, while teammates, hostile
   base shields, and the IAO stop shots without taking damage. Ordinary asteroids split into two fragments
   90° apart until they are too small to split again. Once the last piece is destroyed, the original
