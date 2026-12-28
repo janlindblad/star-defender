@@ -39,6 +39,7 @@ const infoTeam = document.getElementById("info-team") as HTMLElement;
 const infoHp = document.getElementById("info-hp") as HTMLElement;
 const infoPoints = document.getElementById("info-points") as HTMLElement;
 const infoWeapon = document.getElementById("info-weapon") as HTMLElement;
+const infoBoost = document.getElementById("info-boost") as HTMLElement;
 const hpBar = document.getElementById("hp-bar") as HTMLElement;
 const hpFill = document.getElementById("hp-fill") as HTMLElement;
 
@@ -168,6 +169,7 @@ function currentInput(): InputState {
   const right = keys.has("ArrowRight") || keys.has("KeyD") || holds.isHeld("right");
   return {
     thrust: keys.has("ArrowUp") || keys.has("KeyW") || holds.isHeld("thrust"),
+    boost: keys.has("ShiftLeft") || keys.has("ShiftRight") || holds.isHeld("boost"),
     turn: left === right ? 0 : left ? -1 : 1,
     fire: keys.has("Space") || mouseFire || holds.isHeld("fire"),
     aimOffset: aim.offset,
@@ -181,6 +183,7 @@ function sendInput(): void {
   if (
     lastSent &&
     lastSent.thrust === input.thrust &&
+    lastSent.boost === input.boost &&
     lastSent.turn === input.turn &&
     lastSent.fire === input.fire &&
     lastSent.aimOffset === input.aimOffset &&
@@ -205,6 +208,7 @@ function releaseOnScreenControls(): void {
 
 const CONTROL_KEYS = new Set([
   "ArrowUp", "ArrowLeft", "ArrowRight", "ArrowDown", "KeyW", "KeyA", "KeyD", "Space", "KeyC", "KeyL",
+  "ShiftLeft", "ShiftRight",
   ...CLOCKWISE_KEYS, ...COUNTERCLOCKWISE_KEYS,
 ]);
 window.addEventListener("keydown", (e) => {
@@ -349,12 +353,14 @@ function showPilotInfo(me: { name: string; team: TeamColor; hp: number; maxHp: n
   if (!me) {
     infoPoints.textContent = "-";
     infoWeapon.textContent = "-";
+    infoBoost.textContent = "-";
   }
 }
 
 function updateUpgradeMenu(progress: PlayerProgression): void {
   playerProgression = progress;
   infoPoints.textContent = String(progress.skillPoints);
+  infoBoost.textContent = progress.boostCharge === 1 ? "Ready" : `${Math.floor(progress.boostCharge * 100)}%`;
   const weapon = WEAPON_DEFINITIONS[progress.weapon].label;
   const ammo = progress.weapon === "missile" ? ` ${progress.missiles}/${MISSILE_CAPACITY}` : "";
   infoWeapon.textContent = `${weapon}${ammo}${progress.inBase ? " (offline)" : ""}`;

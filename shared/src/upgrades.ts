@@ -19,6 +19,9 @@ export const UPGRADE_DEFINITIONS = {
   speed: { label: "Top speed", description: "Maximum speed", baseValue: SHIP_MAX_SPEED, unit: "units/s" },
   fireRate: { label: "Shot fire rate", description: "Shots fired per second", baseValue: SHOT_FIRE_RATE, unit: "shots/s" },
   shotDamage: { label: "Shot damage", description: "Damage dealt by each shot", baseValue: SHOT_DAMAGE, unit: "damage" },
+  boostDuration: { label: "Boost duration", description: "Length of a full boost burst", baseValue: 0.25, unit: "s" },
+  boostSpeed: { label: "Boost speed", description: "Extra top speed while boosting; upgrade to break rocks with fast rams", baseValue: 75, unit: "units/s" },
+  boostRecharge: { label: "Boost recharge", description: "Booster charge restored per second", baseValue: 100 / 15, unit: "%/s" },
 } as const;
 
 export type UpgradeAttribute = keyof typeof UPGRADE_DEFINITIONS;
@@ -32,6 +35,8 @@ export interface PlayerProgression {
   weapon: WeaponType;
   /** Missiles left to fire. */
   missiles: number;
+  /** Booster charge from 0 (empty) to 1 (ready). */
+  boostCharge: number;
 }
 
 export type UpgradeFailureReason = "outside-base" | "no-points";
@@ -53,5 +58,8 @@ export function startingUpgradeRanks(): UpgradeRanks {
     speed: STARTING_UPGRADE_RANK,
     fireRate: STARTING_UPGRADE_RANK,
     shotDamage: STARTING_UPGRADE_RANK,
+    boostDuration: STARTING_UPGRADE_RANK,
+    boostSpeed: STARTING_UPGRADE_RANK,
+    boostRecharge: STARTING_UPGRADE_RANK,
   };
 }

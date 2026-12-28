@@ -16,6 +16,7 @@ import {
   DEFAULT_TEAM,
   SHIP_RADIUS,
   SHOT_RADIUS,
+  STARTING_UPGRADE_RANK,
   STARTING_SKILL_POINTS,
   TEAM_BASE_RADIUS,
   TEAM_BASES,
@@ -48,6 +49,8 @@ import {
 import { circleHitTime, impactDamage, moveAgainstBases } from "./collision";
 
 const DRAG = 0.4; // fraction of velocity lost per second
+const BOOST_THRUST = 3000; // units/s^2, independent of normal engine throttle
+const ROCK_RAM_SPEED = 600; // minimum normal speed of both the ship and the impact
 const ASTEROID_AREA_PER_OBJECT = 500 * 500;
 const ASTEROID_COUNT_VARIATION = 0.2;
 const ASTEROID_MAX_SPEED = 24;
@@ -110,6 +113,9 @@ interface Ship {
   skillPoints: number;
   /** Engine output, 0 (off) to 1 (full thrust); builds while thrust is held. Drives the engine flame. */
   throttle: number;
+  boostCharge: number;
+  boosting: boolean;
+  boostPressed: boolean;
   upgrades: UpgradeRanks;
   /** Seconds until respawn while destroyed (hp is 0), otherwise 0. */
   respawnTimer: number;
@@ -214,6 +220,9 @@ export class Game {
       maxHp,
       skillPoints: STARTING_SKILL_POINTS,
       throttle: 0,
+      boostCharge: 0,
+      boosting: false,
+      boostPressed: false,
       upgrades,
       respawnTimer: 0,
       shotCooldown: 0,
@@ -226,6 +235,7 @@ export class Game {
     if (spawn.x !== undefined && spawn.y !== undefined) {
       ship.x = spawn.x;
       ship.y = spawn.y;
+      ship.boostCharge = 1;
       moveAgainstBases(ship, ship, SHIP_RADIUS, 0, 0, team);
     } else {
       ship.hp = 0;
@@ -242,6 +252,7 @@ export class Game {
     const ship = this.ships.get(id);
     if (ship) {
       if (input.fire && !ship.input.fire) ship.firePressed = true;
+      if (input.boost && !ship.input.boost && ship.hp > 0) ship.boostPressed = true;
       ship.input = input;
     }
   }
@@ -255,6 +266,7 @@ export class Game {
       inBase: this.isInTeamBase(ship),
       weapon: ship.weapon,
       missiles: ship.missiles,
+      boostCharge: ship.boostCharge,
     };
   }
 
@@ -704,6 +716,27 @@ export class Game {
     }
   }
 
+  private boostTime(ship: Ship, dt: number): number {
+    if (ship.boostPressed && ship.boostCharge === 1) ship.boosting = true;
+    ship.boostPressed = false;
+    if (!ship.boosting) {
+      const recharge = upgradeValue("boostRecharge", ship.upgrades.boostRecharge) / 100;
+      ship.boostCharge = Math.min(1, ship.boostCharge + recharge * dt);
+      if (ship.boostCharge > 1 - TIME_EPSILON) ship.boostCharge = 1;
+      return 0;
+    }
+
+    const duration = upgradeValue("boostDuration", ship.upgrades.boostDuration);
+    const remaining = ship.boostCharge * duration;
+    const activeTime = Math.min(dt, remaining);
+    ship.boostCharge = Math.max(0, (remaining - dt) / duration);
+    if (ship.boostCharge < TIME_EPSILON) {
+      ship.boostCharge = 0;
+      ship.boosting = false;
+    }
+    return activeTime;
+  }
+
   private move(dt: number): void {
     for (const s of this.ships.values()) {
       if (s.hp > 0) {
@@ -735,27 +768,31 @@ export class Game {
       s.shotCooldown = Math.max(0, s.shotCooldown - dt);
       if (s.hp <= 0) continue;
       s.throttle = nextThrottle(s.throttle, s.input.thrust, dt);
-      if (s.input.thrust) {
-        const thrust = upgradeValue("engine", s.upgrades.engine) * s.throttle;
-        s.vx += Math.cos(s.angle) * thrust * dt;
-        s.vy += Math.sin(s.angle) * thrust * dt;
+      const boostTime = this.boostTime(s, dt);
+      const engineThrust = s.input.thrust ? upgradeValue("engine", s.upgrades.engine) * s.throttle : 0;
+      const acceleration = engineThrust * dt + BOOST_THRUST * boostTime;
+      if (acceleration > 0) {
+        s.vx += Math.cos(s.angle) * acceleration;
+        s.vy += Math.sin(s.angle) * acceleration;
       }
       const drag = Math.max(0, 1 - DRAG * dt);
       s.vx *= drag;
       s.vy *= drag;
       const speed = Math.hypot(s.vx, s.vy);
-      const maxSpeed = upgradeValue("speed", s.upgrades.speed);
+      const maxSpeed = upgradeValue("speed", s.upgrades.speed) +
+        (boostTime > 0 ? upgradeValue("boostSpeed", s.upgrades.boostSpeed) : 0);
       if (speed > maxSpeed) {
         s.vx *= maxSpeed / speed;
         s.vy *= maxSpeed / speed;
       }
       moveAgainstBases(s, s, SHIP_RADIUS, s.vx * dt, s.vy * dt, s.team);
-      this.resolveAsteroidCollisions(s);
+      this.resolveAsteroidCollisions(s, boostTime > 0);
     }
   }
 
-  private resolveAsteroidCollisions(ship: Ship): void {
-    for (const asteroid of this.asteroids) {
+  private resolveAsteroidCollisions(ship: Ship, boosting: boolean): void {
+    for (let i = 0; i < this.asteroids.length; i++) {
+      const asteroid = this.asteroids[i];
       let dx = wrapDelta(ship.x - asteroid.pos.x, WORLD_WIDTH);
       let dy = wrapDelta(ship.y - asteroid.pos.y, WORLD_HEIGHT);
       const minDistance = SHIP_RADIUS + asteroid.radius;
@@ -773,12 +810,23 @@ export class Game {
       const relativeVx = ship.vx - asteroid.vx;
       const relativeVy = ship.vy - asteroid.vy;
       const closingSpeed = relativeVx * dx + relativeVy * dy;
+      const breaksRock = boosting && !asteroid.indomitable &&
+        ship.upgrades.boostSpeed > STARTING_UPGRADE_RANK &&
+        closingSpeed <= -ROCK_RAM_SPEED && ship.vx * dx + ship.vy * dy <= -ROCK_RAM_SPEED;
       if (closingSpeed < 0) {
         const restitution = asteroid.indomitable ? IAO_RESTITUTION : 0.6;
         const impulse = -(1 + restitution) * closingSpeed;
         ship.vx += impulse * dx;
         ship.vy += impulse * dy;
-        if (-closingSpeed >= BUMP_MIN_SPEED && this.clockMs - ship.lastBumpMs >= BUMP_COOLDOWN_MS) {
+        if (breaksRock) {
+          const count = this.asteroids.length;
+          this.hitAsteroid(i, -dx, -dy, {
+            x: wrap(asteroid.pos.x + dx * asteroid.radius, WORLD_WIDTH),
+            y: wrap(asteroid.pos.y + dy * asteroid.radius, WORLD_HEIGHT),
+          });
+          // Skip the replacement fragments until the next physics substep.
+          i += this.asteroids.length - count;
+        } else if (-closingSpeed >= BUMP_MIN_SPEED && this.clockMs - ship.lastBumpMs >= BUMP_COOLDOWN_MS) {
           ship.lastBumpMs = this.clockMs;
           const contact = {
             x: wrap(asteroid.pos.x + dx * asteroid.radius, WORLD_WIDTH),
@@ -865,6 +913,9 @@ export class Game {
       ship.hp = 0;
       ship.respawnTimer = RESPAWN_DELAY;
       ship.throttle = 0;
+      ship.boostCharge = 0;
+      ship.boosting = false;
+      ship.boostPressed = false;
       ship.vx = 0;
       ship.vy = 0;
     }
@@ -884,6 +935,7 @@ export class Game {
       ship.vy = 0;
       ship.angle = angle ?? Math.random() * Math.PI * 2;
       ship.hp = ship.maxHp;
+      ship.boostCharge = 1;
       return;
     }
   }
@@ -914,7 +966,7 @@ export class Game {
           aimOffset: s.input.aimOffset ?? 0,
           hp: Math.ceil(s.hp),
           maxHp: s.maxHp,
-          throttle: s.throttle,
+          throttle: s.boosting ? 1 : s.throttle,
         });
       }
     }
