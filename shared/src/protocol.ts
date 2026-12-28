@@ -14,6 +14,14 @@ export interface Vec2 {
   y: number;
 }
 
+export interface BaseState {
+  team: TeamColor;
+  shield: number;
+  armor: number;
+  armorThreshold: number;
+  cannonAngles: number[];
+}
+
 export interface ShipState {
   id: string;
   name: string;
@@ -145,6 +153,7 @@ export type ServerMessage =
       /** Server clock in ms when this state was simulated; lets clients smooth out network jitter. */
       time: number;
       ships: ShipState[];
+      bases: BaseState[];
       asteroids: AsteroidState[];
       upgradeDrops: UpgradeDropState[];
       /** Effects in progress near the receiving player: ship explosions, rock debris, ... */

@@ -4,6 +4,10 @@ export const WORLD_WIDTH = 4096;
 export const WORLD_HEIGHT = 4096;
 
 export const TEAM_BASE_RADIUS = 256;
+export const BASE_ARMOR_RADIUS = 205;
+export const BASE_SHIELD_MAX = 1500;
+export const BASE_ARMOR_MAX = 600;
+export const BASE_ARMOR_THRESHOLD = 10;
 
 /** Ships collide as equal-mass circles of this radius; the client draws the ship sprite to match. */
 export const SHIP_RADIUS = 32;

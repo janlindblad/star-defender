@@ -1,6 +1,10 @@
 import {
   ARMOR_THRESHOLD,
   ARMOR_THRESHOLD_RETENTION,
+  BASE_ARMOR_MAX,
+  BASE_ARMOR_RADIUS,
+  BASE_ARMOR_THRESHOLD,
+  BASE_SHIELD_MAX,
   DEFAULT_WEAPON,
   EXPLOSION_DURATION_MS,
   LASER_BOUNCE_LOSS,
@@ -34,6 +38,7 @@ import {
   startingUpgradeRanks,
   upgradeValue,
   type AsteroidState,
+  type BaseState,
   type BeamState,
   type ExplosionKind,
   type ExplosionState,
@@ -94,6 +99,9 @@ const RICOCHET_SIZE = 30;
 const TIME_EPSILON = 1e-9;
 /** Fraction of maximum hit points repaired per second inside the home base. */
 const BASE_REPAIR_RATE = 0.1;
+const SHIELD_REGEN_MIN = 3;
+const SHIELD_REGEN_RANGE = 27;
+const BASE_CANNON_RADIUS = BASE_ARMOR_RADIUS - 10;
 /** Spawn slots inside a team base are spaced so ships leave a hull-sized gap between them. */
 const SPAWN_SPACING = SHIP_RADIUS * 3 + 4;
 const SPAWN_LIMIT = (TEAM_BASE_RADIUS - SHIP_RADIUS) / SPAWN_SPACING;
@@ -165,11 +173,25 @@ interface Shot extends ShotState {
   remaining: number;
 }
 
+interface Base extends BaseState {
+  x: number;
+  y: number;
+  cannonCooldowns: number[];
+}
+
 const NO_INPUT: InputState = { thrust: false, turn: 0, fire: false };
 
 export class Game {
   tick = 0;
   private ships = new Map<string, Ship>();
+  private bases: Base[] = TEAM_BASES.map((base) => ({
+    ...base,
+    shield: BASE_SHIELD_MAX,
+    armor: BASE_ARMOR_MAX,
+    armorThreshold: BASE_ARMOR_THRESHOLD,
+    cannonAngles: [0, Math.PI / 2, Math.PI, -Math.PI / 2],
+    cannonCooldowns: [0, 0, 0, 0],
+  }));
   private asteroids: Asteroid[];
   private upgradeDrops: UpgradeDropState[] = [];
   /** Simulated time in ms; explosions are aged against it. */
@@ -214,6 +236,70 @@ export class Game {
     return counts;
   }
 
+  basesFor(): BaseState[] {
+    return this.bases.map(({ team, shield, armor, armorThreshold, cannonAngles }) => ({
+      team, shield, armor, armorThreshold: armor > 0 ? armorThreshold : 0,
+      cannonAngles: [...cannonAngles],
+    }));
+  }
+
+  private barriers(): { x: number; y: number; team: TeamColor; radius: number }[] {
+    return this.bases.map((base) => ({
+      x: base.x, y: base.y, team: base.team,
+      radius: base.shield > 0 ? TEAM_BASE_RADIUS : base.armor > 0 ? BASE_ARMOR_RADIUS : 0,
+    }));
+  }
+
+  private damageBase(base: Base, amount: number): void {
+    if (base.shield > 0) {
+      base.shield = Math.max(0, base.shield - amount);
+      return;
+    }
+    if (base.armor <= 0 || amount <= base.armorThreshold) return;
+    base.armor = Math.max(0, base.armor - (amount - base.armorThreshold));
+    base.armorThreshold *= ARMOR_THRESHOLD_RETENTION;
+  }
+
+  private updateBases(dt: number): void {
+    const range = VIEW_SIZE / 2 + TEAM_BASE_RADIUS;
+    for (const base of this.bases) {
+      if (base.shield > 0) {
+        base.shield = Math.min(BASE_SHIELD_MAX,
+          base.shield + (SHIELD_REGEN_MIN + SHIELD_REGEN_RANGE * base.shield / BASE_SHIELD_MAX) * dt);
+      }
+      for (let i = 0; i < base.cannonAngles.length; i++) {
+        const mountAngle = i * Math.PI / 2;
+        const x = wrap(base.x + Math.cos(mountAngle) * BASE_CANNON_RADIUS, WORLD_WIDTH);
+        const y = wrap(base.y + Math.sin(mountAngle) * BASE_CANNON_RADIUS, WORLD_HEIGHT);
+        let closest: Ship | undefined;
+        let closestDistance = Infinity;
+        for (const ship of this.ships.values()) {
+          if (ship.hp <= 0 || ship.team === base.team) continue;
+          if (Math.abs(wrapDelta(ship.x - base.x, WORLD_WIDTH)) > range ||
+              Math.abs(wrapDelta(ship.y - base.y, WORLD_HEIGHT)) > range) continue;
+          const dx = wrapDelta(ship.x - x, WORLD_WIDTH);
+          const dy = wrapDelta(ship.y - y, WORLD_HEIGHT);
+          const distance = dx * dx + dy * dy;
+          if (distance < closestDistance) {
+            closest = ship;
+            closestDistance = distance;
+          }
+        }
+        base.cannonCooldowns[i] = Math.max(0, base.cannonCooldowns[i] - dt);
+        if (!closest) continue;
+        const angle = Math.atan2(wrapDelta(closest.y - y, WORLD_HEIGHT), wrapDelta(closest.x - x, WORLD_WIDTH));
+        base.cannonAngles[i] = angle;
+        if (base.cannonCooldowns[i] > TIME_EPSILON) continue;
+        this.shots.push({
+          id: `shot-${this.nextShotId++}`, ownerId: `base:${base.team}:${i}`, team: base.team,
+          pos: { x, y }, vx: Math.cos(angle) * SHOT_SPEED, vy: Math.sin(angle) * SHOT_SPEED,
+          damage: 2 * upgradeValue("shotDamage", STARTING_UPGRADE_RANK), remaining: SHOT_LIFETIME,
+        });
+        base.cannonCooldowns[i] = 1;
+      }
+    }
+  }
+
   addShip(
     id: string,
     name: string,
@@ -255,7 +341,7 @@ export class Game {
       ship.x = spawn.x;
       ship.y = spawn.y;
       ship.boostCharge = 1;
-      moveAgainstBases(ship, ship, SHIP_RADIUS, 0, 0, team);
+      moveAgainstBases(ship, ship, SHIP_RADIUS, 0, 0, team, this.barriers());
     } else {
       ship.hp = 0;
       this.trySpawn(ship, spawn.angle);
@@ -348,6 +434,7 @@ export class Game {
     const substeps = Math.max(1, Math.ceil(dt / MAX_SUBSTEP));
     const h = dt / substeps;
     for (let i = 0; i < substeps; i++) {
+      this.updateBases(h);
       this.moveAsteroids(h);
       this.collideAsteroids();
       this.move(h);
@@ -439,7 +526,7 @@ export class Game {
         vx: Math.cos(heading) * (speed || STATIONARY_SPLIT_SPEED),
         vy: Math.sin(heading) * (speed || STATIONARY_SPLIT_SPEED),
       };
-      moveAgainstBases(fragment.pos, fragment, radius, sidewaysX * side * radius, sidewaysY * side * radius);
+      moveAgainstBases(fragment.pos, fragment, radius, sidewaysX * side * radius, sidewaysY * side * radius, undefined, this.barriers());
       return fragment;
     });
     this.asteroids.splice(index, 1, ...fragments);
@@ -470,9 +557,15 @@ export class Game {
       let hitTime = Infinity;
       let asteroidIndex = -1;
       let target: Ship | undefined;
-      for (const base of TEAM_BASES) {
-        if (base.team !== shot.team) {
-          hitTime = Math.min(hitTime, circleHitTime(shot.pos, dx, dy, base, TEAM_BASE_RADIUS + SHOT_RADIUS));
+      let targetBase: Base | undefined;
+      for (const base of this.bases) {
+        const radius = base.shield > 0 ? TEAM_BASE_RADIUS : base.armor > 0 ? BASE_ARMOR_RADIUS : 0;
+        if (base.team !== shot.team && radius > 0) {
+          const time = circleHitTime(shot.pos, dx, dy, base, radius + SHOT_RADIUS);
+          if (time < hitTime) {
+            hitTime = time;
+            targetBase = base;
+          }
         }
       }
       for (let i = 0; i < this.asteroids.length; i++) {
@@ -481,6 +574,7 @@ export class Game {
         if (time < hitTime) {
           hitTime = time;
           asteroidIndex = i;
+          targetBase = undefined;
         }
       }
       for (const s of this.ships.values()) {
@@ -489,11 +583,15 @@ export class Game {
         if (time < hitTime) {
           hitTime = time;
           target = s;
+          targetBase = undefined;
+          asteroidIndex = -1;
         }
       }
       if (hitTime !== Infinity) {
         if (target) {
           if (target.team !== shot.team) this.damage(target, shot.damage);
+        } else if (targetBase) {
+          this.damageBase(targetBase, shot.damage);
         } else if (asteroidIndex >= 0) {
           this.hitAsteroid(asteroidIndex, shot.vx, shot.vy, {
             x: wrap(shot.pos.x + dx * hitTime, WORLD_WIDTH),
@@ -540,9 +638,10 @@ export class Game {
       const dx = Math.cos(missile.angle) * missile.speed * travel;
       const dy = Math.sin(missile.angle) * missile.speed * travel;
       let hitTime = Infinity;
-      for (const base of TEAM_BASES) {
-        if (base.team !== owner?.team) {
-          hitTime = Math.min(hitTime, circleHitTime(missile.pos, dx, dy, base, TEAM_BASE_RADIUS + MISSILE_RADIUS));
+      for (const base of this.bases) {
+        const radius = base.shield > 0 ? TEAM_BASE_RADIUS : base.armor > 0 ? BASE_ARMOR_RADIUS : 0;
+        if (base.team !== owner?.team && radius > 0) {
+          hitTime = Math.min(hitTime, circleHitTime(missile.pos, dx, dy, base, radius + MISSILE_RADIUS));
         }
       }
       for (const a of this.asteroids) {
@@ -573,7 +672,16 @@ export class Game {
    */
   private detonate(missile: Missile, pos: Vec2): void {
     this.addExplosion("missile", pos, 0, 0, MISSILE_BLAST_RADIUS);
-    const shielded = (p: Vec2) => TEAM_BASES.some((base) => distanceFrom(p, base) < TEAM_BASE_RADIUS);
+    const activeShields = this.bases.filter((base) => base.shield > 0);
+    const owner = this.ships.get(missile.ownerId);
+    for (const base of this.bases) {
+      const radius = base.shield > 0 ? TEAM_BASE_RADIUS : base.armor > 0 ? BASE_ARMOR_RADIUS : 0;
+      if (base.team !== owner?.team && radius > 0 && distanceFrom(pos, base) <= radius + MISSILE_BLAST_RADIUS) {
+        this.damageBase(base, missile.damage);
+      }
+    }
+    const shielded = (p: Vec2) => activeShields.some((base) =>
+      distanceFrom(p, base) < TEAM_BASE_RADIUS && distanceFrom(pos, base) >= TEAM_BASE_RADIUS);
     for (const s of this.ships.values()) {
       if (s.hp <= 0 || shielded(s)) continue;
       if (distanceFrom(pos, s) <= MISSILE_BLAST_RADIUS + SHIP_RADIUS) this.damage(s, missile.damage);
@@ -617,15 +725,18 @@ export class Game {
         let hitTime = Infinity;
         let reflector: Vec2 | undefined;
         let target: Ship | undefined;
-        const consider = (time: number, center: Vec2, ship?: Ship) => {
+        let targetBase: Base | undefined;
+        const consider = (time: number, center: Vec2, ship?: Ship, base?: Base) => {
           if (time < hitTime) {
             hitTime = time;
             reflector = ship ? undefined : center;
             target = ship;
+            targetBase = base;
           }
         };
-        for (const base of TEAM_BASES) {
-          if (base.team !== s.team) consider(circleHitTime(pos, dx, dy, base, TEAM_BASE_RADIUS), base);
+        for (const base of this.bases) {
+          const radius = base.shield > 0 ? TEAM_BASE_RADIUS : base.armor > 0 ? BASE_ARMOR_RADIUS : 0;
+          if (base.team !== s.team && radius > 0) consider(circleHitTime(pos, dx, dy, base, radius), base, undefined, base);
         }
         for (const a of this.asteroids) consider(circleHitTime(pos, dx, dy, a.pos, a.radius), a.pos);
         for (const other of this.ships.values()) {
@@ -637,6 +748,14 @@ export class Game {
         }
         pos = { x: pos.x + dx * hitTime, y: pos.y + dy * hitTime };
         points.push({ ...pos });
+        if (targetBase) {
+          if (targetBase.shield > 0) {
+            this.damageBase(targetBase, dps * potency * dt);
+          } else if (dps * potency > targetBase.armorThreshold) {
+            targetBase.armor = Math.max(0, targetBase.armor - (dps * potency - targetBase.armorThreshold) * dt);
+            targetBase.armorThreshold *= Math.pow(ARMOR_THRESHOLD_RETENTION, dt);
+          }
+        }
         const hitShip: Ship | undefined = target;
         if (hitShip) {
           if (hitShip.team !== s.team) this.damage(hitShip, dps * potency * dt);
@@ -679,6 +798,8 @@ export class Game {
         asteroid.radius,
         asteroid.vx * dt,
         asteroid.vy * dt,
+        undefined,
+        this.barriers(),
       );
       if (asteroid.indomitable && hitShield) this.aimIaoAtClosestPlayer(asteroid);
       if (asteroid.indomitable) this.faceIaoTowardClosestPlayer(asteroid);
@@ -780,8 +901,8 @@ export class Game {
           b.vy += impulse * ny;
         }
 
-        moveAgainstBases(a.pos, a, a.radius, -nx * push, -ny * push);
-        moveAgainstBases(b.pos, b, b.radius, nx * push, ny * push);
+        moveAgainstBases(a.pos, a, a.radius, -nx * push, -ny * push, undefined, this.barriers());
+        moveAgainstBases(b.pos, b, b.radius, nx * push, ny * push, undefined, this.barriers());
         if (a.indomitable) this.aimIaoAtClosestPlayer(a);
         if (b.indomitable) this.aimIaoAtClosestPlayer(b);
       }
@@ -857,7 +978,7 @@ export class Game {
         s.vx *= maxSpeed / speed;
         s.vy *= maxSpeed / speed;
       }
-      moveAgainstBases(s, s, SHIP_RADIUS, s.vx * dt, s.vy * dt, s.team);
+      moveAgainstBases(s, s, SHIP_RADIUS, s.vx * dt, s.vy * dt, s.team, this.barriers());
       this.resolveAsteroidCollisions(s, boostTime > 0);
       this.resolveUpgradePickups(s);
     }
@@ -910,7 +1031,7 @@ export class Game {
         this.damage(ship, impactDamage(contactAngle(ship, -dx, -dy), -closingSpeed));
       }
       const push = minDistance - distance;
-      moveAgainstBases(ship, ship, SHIP_RADIUS, dx * push, dy * push, ship.team);
+      moveAgainstBases(ship, ship, SHIP_RADIUS, dx * push, dy * push, ship.team, this.barriers());
       if (asteroid.indomitable) this.aimIaoAtClosestPlayer(asteroid);
       if (ship.hp <= 0) break;
     }
@@ -951,8 +1072,8 @@ export class Game {
         }
 
         const push = (minDist - dist) / 2;
-        moveAgainstBases(a, a, SHIP_RADIUS, -nx * push, -ny * push, a.team);
-        moveAgainstBases(b, b, SHIP_RADIUS, nx * push, ny * push, b.team);
+        moveAgainstBases(a, a, SHIP_RADIUS, -nx * push, -ny * push, a.team, this.barriers());
+        moveAgainstBases(b, b, SHIP_RADIUS, nx * push, ny * push, b.team, this.barriers());
       }
     }
   }
