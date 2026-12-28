@@ -162,6 +162,7 @@ let shipAngle: number | undefined;
 let mouseFire = false;
 const CLOCKWISE_KEYS = ["KeyX", "KeyK"];
 const COUNTERCLOCKWISE_KEYS = ["KeyZ", "KeyJ"];
+const BOOST_KEYS = ["KeyS", "ArrowDown"];
 const aimKeyDownAt = new Map<string, number>();
 let lastFrame: number | undefined;
 
@@ -176,7 +177,7 @@ function currentInput(): InputState {
   const right = keys.has("ArrowRight") || keys.has("KeyD") || holds.isHeld("right");
   return {
     thrust: keys.has("ArrowUp") || keys.has("KeyW") || holds.isHeld("thrust"),
-    boost: keys.has("ShiftLeft") || keys.has("ShiftRight") || holds.isHeld("boost"),
+    boost: BOOST_KEYS.some((key) => keys.has(key)) || holds.isHeld("boost"),
     turn: left === right ? 0 : left ? -1 : 1,
     fire: keys.has("Space") || mouseFire || holds.isHeld("fire"),
     aimOffset: aim.offset,
@@ -214,8 +215,8 @@ function releaseOnScreenControls(): void {
 }
 
 const CONTROL_KEYS = new Set([
-  "ArrowUp", "ArrowLeft", "ArrowRight", "ArrowDown", "KeyW", "KeyA", "KeyD", "Space", "KeyC", "KeyL",
-  "ShiftLeft", "ShiftRight",
+  "ArrowUp", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyD", "Space", "KeyC", "KeyL",
+  ...BOOST_KEYS,
   ...CLOCKWISE_KEYS, ...COUNTERCLOCKWISE_KEYS,
 ]);
 window.addEventListener("keydown", (e) => {
@@ -371,11 +372,12 @@ function showPilotInfo(me: ShipState | undefined): void {
   }
 }
 
-function updateUpgradeMenu(progress: PlayerProgression): void {
+function updateUpgradeMenu(progress: PlayerProgression, boosting: boolean): void {
   playerProgression = progress;
   infoPoints.textContent = String(progress.skillPoints);
   infoAsteroidPoints.textContent = String(progress.asteroidPoints);
-  infoBoost.textContent = progress.boostCharge === 1 ? "Ready" : `${Math.floor(progress.boostCharge * 100)}%`;
+  const charge = Math.floor(progress.boostCharge * 100);
+  infoBoost.textContent = boosting ? `Boosting (${charge}%)` : progress.boostCharge === 1 ? "Ready" : `${charge}%`;
   const weapon = WEAPON_DEFINITIONS[progress.weapon].label;
   const ammo = progress.weapon === "missile" ? ` ${progress.missiles}/${MISSILE_CAPACITY}` : "";
   infoWeapon.textContent = `${weapon}${ammo}${progress.inBase ? " (offline)" : ""}`;
@@ -506,7 +508,7 @@ function connect(): void {
         msg.missiles ?? [],
         msg.beams ?? [],
       );
-      updateUpgradeMenu(msg.player);
+      updateUpgradeMenu(msg.player, me?.boosting === true);
     } else if (msg.type === "upgrade-result") {
       upgradeStatus.textContent = msg.success
         ? ""

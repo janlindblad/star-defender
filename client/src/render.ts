@@ -430,10 +430,11 @@ export class Renderer {
     ctx.rotate(s.angle);
     // Flame length follows the engine's throttle (sent by the server), so it grows the longer thrust is held.
     const throttle = s.throttle ?? 0;
-    if (throttle > 0.02) {
+    if (s.boosting || throttle > 0.02) {
       ctx.save();
       ctx.translate(-ENGINE_OFFSET, 0);
-      this.drawPlasmaTrail(MIN_FLAME_LENGTH + (MAX_FLAME_LENGTH - MIN_FLAME_LENGTH) * throttle);
+      this.drawPlasmaTrail(s.boosting ? MAX_FLAME_LENGTH * 1.8 :
+        MIN_FLAME_LENGTH + (MAX_FLAME_LENGTH - MIN_FLAME_LENGTH) * throttle);
       ctx.restore();
     }
     const sprite = shipSprite(s.team);

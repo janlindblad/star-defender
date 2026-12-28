@@ -43,11 +43,13 @@ test("a tapped booster accelerates without thrust, empties, and needs a fresh pr
   game.setInput("a", { ...idle, boost: true });
   game.setInput("a", idle);
   game.step(0.3);
+  assert.equal(shipOf(game, "a").boosting, true);
   assert.ok(Math.abs(shipOf(game, "a").velocity.x) < 1e-9);
   assert.ok(shipOf(game, "a").velocity.y > 590);
   assert.ok(Math.abs(charge() - 0.6) < 1e-9);
   game.step(0.45);
   assert.equal(charge(), 0);
+  assert.equal(shipOf(game, "a").boosting, false);
 
   game.setInput("a", { ...idle, boost: true });
   game.step(2);
@@ -70,6 +72,7 @@ test("boost upgrades independently extend the burst, raise its speed, and shorte
   }
   const charge = () => game.progressionFor("a")!.boostCharge;
   game.setInput("a", { ...idle, boost: true });
+  game.setInput("a", idle);
   game.step(0.75);
   assert.ok(charge() > 0, "the upgraded burst outlasts the stock burst");
   assert.ok(Math.abs(shipOf(game, "a").velocity.x - 615) < 1e-9);
@@ -77,6 +80,43 @@ test("boost upgrades independently extend the burst, raise its speed, and shorte
   assert.equal(charge(), 0);
   game.step(4.7);
   assert.equal(charge(), 1, "the upgraded booster refills in less than five seconds");
+});
+
+test("boost overspeed decays quickly after the burst, and duration upgrades slow the falloff", () => {
+  const coast = (boost: boolean, upgradeDuration = false) => {
+    const game = new Game();
+    clearAsteroids(game);
+    game.addShip("a", "A", { x: 100, y: 100, angle: 0, vx: 375 }, "red");
+    if (upgradeDuration) game["ships"].get("a")!.upgrades.boostDuration += 4;
+    if (boost) {
+      game.setInput("a", { ...idle, boost: true });
+      game.step(upgradeDuration ? 0.95 : 0.75);
+    }
+    const before = shipOf(game, "a").velocity.x;
+    game.step(0.15);
+    return { before, after: shipOf(game, "a").velocity.x };
+  };
+  const normal = coast(false);
+  const stock = coast(true);
+  const upgraded = coast(true, true);
+  assert.equal(stock.before, 600);
+  assert.ok(stock.after > 375, "speed falls off rather than snapping to the normal cap");
+  assert.ok(stock.after - 375 < (stock.before - 375) / 2, "more than half the surplus fades in 150 ms");
+  assert.ok(stock.after / stock.before < normal.after / normal.before);
+  assert.ok(upgraded.after > stock.after);
+});
+
+test("a recharge upgrade lets held boost fire again as soon as it refills", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { angle: 0 }, "red");
+  assert.equal(game.upgrade("a", "boostRecharge"), undefined);
+  game.setInput("a", { ...idle, boost: true });
+  game.step(0.75 + 4.5);
+  assert.equal(shipOf(game, "a").boosting, false);
+  game.step(0.5);
+  assert.equal(shipOf(game, "a").boosting, true);
+  assert.ok(game.progressionFor("a")!.boostCharge < 1);
 });
 
 test("boosting transfers more momentum and damage to enemies but still cannot hurt teammates", () => {
@@ -112,7 +152,7 @@ test("only a fast upgraded boost ram splits or breaks an ordinary asteroid", () 
     game["ships"].get("a")!.upgrades.boostSpeed = rank;
     game.setInput("a", { ...idle, boost });
     game.step(0.62);
-    return { hp: shipOf(game, "a").hp, rocks: game["asteroids"], effects: game.explosionsFor("a") };
+    return { hp: shipOf(game, "a").hp, rock, rocks: game["asteroids"], effects: game.explosionsFor("a") };
   };
   const normal = ram(11, false);
   const stock = ram(10, true);
@@ -123,7 +163,8 @@ test("only a fast upgraded boost ram splits or breaks an ordinary asteroid", () 
   assert.equal(upgraded.rocks.length, 2);
   assert.ok(upgraded.effects.some(({ kind }) => kind === "rockSplit"));
   assert.ok(ram(11, true, 28).effects.some(({ kind }) => kind === "rockBreak"));
-  assert.equal(ram(11, true, 50, true).rocks[0].id, "iao");
+  const iao = ram(11, true, 50, true);
+  assert.deepEqual(iao.rocks, [iao.rock]);
   assert.equal(ram(11, true, 50, false, 55).rocks.length, 1, "a glancing blow does not fracture the rock");
 });
 
