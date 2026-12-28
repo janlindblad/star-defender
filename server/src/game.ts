@@ -1,6 +1,7 @@
 import {
   MAX_HP,
   DEFAULT_TEAM,
+  SHIP_RADIUS,
   TEAM_BASE_RADIUS,
   TEAM_BASES,
   VIEW_SIZE,
@@ -26,11 +27,10 @@ const ASTEROID_RESTITUTION = 1;
 /** Extra margin beyond the viewport within which other ships are still sent. */
 const INTEREST_MARGIN = 150;
 
-/** Ships collide as equal-mass circles of this radius. */
-const SHIP_RADIUS = 16;
 const RESTITUTION = 0.8;
 const RESPAWN_DELAY = 3; // s
-const SPAWN_SPACING = SHIP_RADIUS * 4 + 4;
+/** Spawn slots inside a team base are spaced so ships leave a hull-sized gap between them. */
+const SPAWN_SPACING = SHIP_RADIUS * 3 + 4;
 const SPAWN_LIMIT = (TEAM_BASE_RADIUS - SHIP_RADIUS) / SPAWN_SPACING;
 const SPAWN_OFFSETS: Vec2[] = [];
 for (let x = -Math.floor(SPAWN_LIMIT); x <= SPAWN_LIMIT; x++) {

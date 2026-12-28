@@ -1,5 +1,6 @@
 import {
   MAX_HP,
+  SHIP_RADIUS,
   TEAM_BASE_RADIUS,
   TEAM_BASES,
   TEAM_COLORS,
@@ -12,6 +13,7 @@ import {
   type ShipState,
 } from "@star-defender/shared";
 
+import { SHIP_SPRITE_HEIGHT, SHIP_SPRITE_WIDTH, shipSprite } from "./ship-sprite";
 import { SnapshotTimeline } from "./timeline";
 
 const MAX_SNAPSHOTS = 40;
@@ -235,26 +237,34 @@ export class Renderer {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(s.angle);
-    ctx.beginPath();
-    ctx.moveTo(16, 0);
-    ctx.lineTo(-12, 11);
-    ctx.lineTo(-6, 0);
-    ctx.lineTo(-12, -11);
-    ctx.closePath();
-    ctx.fillStyle = TEAM_COLORS[s.team];
-    ctx.fill();
+    const sprite = shipSprite(s.team);
+    if (sprite) {
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(sprite, -SHIP_SPRITE_WIDTH / 2, -SHIP_SPRITE_HEIGHT / 2, SHIP_SPRITE_WIDTH, SHIP_SPRITE_HEIGHT);
+    } else {
+      // Sprite still loading: plain team-colored triangle of the same size.
+      const k = SHIP_RADIUS / 16;
+      ctx.beginPath();
+      ctx.moveTo(16 * k, 0);
+      ctx.lineTo(-12 * k, 11 * k);
+      ctx.lineTo(-6 * k, 0);
+      ctx.lineTo(-12 * k, -11 * k);
+      ctx.closePath();
+      ctx.fillStyle = TEAM_COLORS[s.team];
+      ctx.fill();
+    }
     ctx.restore();
 
     ctx.fillStyle = "#fff";
     ctx.font = "13px system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(s.name, x, y - 36);
+    ctx.fillText(s.name, x, y - SHIP_RADIUS - 20);
 
     // Hit point bar under the name.
-    const barW = 40;
+    const barW = 56;
     const barH = 4;
     const barX = x - barW / 2;
-    const barY = y - 31;
+    const barY = y - SHIP_RADIUS - 15;
     ctx.fillStyle = "rgba(0,0,0,0.6)";
     ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
     ctx.fillStyle = hpColor(s.hp);

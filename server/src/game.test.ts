@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TEAM_BASES, TEAM_BASE_RADIUS, WORLD_HEIGHT, WORLD_WIDTH, wrapDelta } from "@star-defender/shared";
+import {
+  SHIP_RADIUS,
+  TEAM_BASES,
+  TEAM_BASE_RADIUS,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+  wrapDelta,
+} from "@star-defender/shared";
 import { Game } from "./game";
 import { hullDamage } from "./collision";
 
@@ -34,8 +41,8 @@ test("teammates join at non-overlapping positions inside their own shield, waiti
       return;
     }
     const { pos } = ship;
-    assert.ok(Math.hypot(pos.x - redBase.x, pos.y - redBase.y) + 16 <= TEAM_BASE_RADIUS);
-    for (const other of spawned) assert.ok(Math.hypot(pos.x - other.x, pos.y - other.y) >= 32);
+    assert.ok(Math.hypot(pos.x - redBase.x, pos.y - redBase.y) + SHIP_RADIUS <= TEAM_BASE_RADIUS);
+    for (const other of spawned) assert.ok(Math.hypot(pos.x - other.x, pos.y - other.y) >= 2 * SHIP_RADIUS);
     spawned.push(pos);
   }
   assert.fail("expected the shield to run out of spawn spots");
@@ -44,7 +51,7 @@ test("teammates join at non-overlapping positions inside their own shield, waiti
 test("enemy ships reflect elastically while teammates can cross the shield both ways", () => {
   const game = new Game();
   clearAsteroids(game);
-  const reach = TEAM_BASE_RADIUS + 16;
+  const reach = TEAM_BASE_RADIUS + SHIP_RADIUS;
   game.addShip("enemy", "Enemy", { x: redBase.x + reach, y: redBase.y, vx: -300, vy: 100 }, "blue");
   game.addShip("entering", "Entering", { x: redBase.x - reach - 1, y: redBase.y, vx: 300 }, "red");
   game.addShip("leaving", "Leaving", { x: redBase.x, y: redBase.y + TEAM_BASE_RADIUS - 1, vy: 300 }, "red");
@@ -64,7 +71,7 @@ test("enemy ships reflect elastically while teammates can cross the shield both 
 test("a glancing ship bounces even if both ends of its movement would be outside the shield", () => {
   const game = new Game();
   clearAsteroids(game);
-  const reach = TEAM_BASE_RADIUS + 16;
+  const reach = TEAM_BASE_RADIUS + SHIP_RADIUS;
   game.addShip("enemy", "Enemy", { x: redBase.x - 2, y: redBase.y + reach - 0.005, vx: 500 }, "blue");
   game.step(1 / 120);
   const enemy = game["ships"].get("enemy")!;
@@ -151,7 +158,7 @@ test("ramming with the nose hurts the rammer less than the rear-ended ship, and 
   clearAsteroids(game);
   // a rams b from behind: a's nose meets b's tail; both face +x.
   game.addShip("a", "A", { x: 500, y: 500, angle: 0, vx: 200 });
-  game.addShip("b", "B", { x: 533, y: 500, angle: 0 }, "red");
+  game.addShip("b", "B", { x: 500 + 2 * SHIP_RADIUS + 1, y: 500, angle: 0 }, "red");
   game.step(1 / 30);
   const a = hpOf(game, "a")!;
   const b = hpOf(game, "b")!;
@@ -166,7 +173,7 @@ test("fast head-on ships bounce instead of passing through each other", () => {
   const game = new Game();
   clearAsteroids(game);
   game.addShip("a", "A", { x: 500, y: 500, angle: 0, vx: 500 });
-  game.addShip("b", "B", { x: 560, y: 500, angle: Math.PI, vx: -500 });
+  game.addShip("b", "B", { x: 500 + 2 * SHIP_RADIUS + 28, y: 500, angle: Math.PI, vx: -500 });
   const ships = (game as any).ships;
   for (let i = 0; i < 30; i++) {
     game.step(1 / 30);
@@ -178,7 +185,7 @@ test("a destroyed ship is hidden from others and respawns with full hp after a d
   const game = new Game();
   clearAsteroids(game);
   game.addShip("a", "A", { x: 500, y: 500, angle: 0, vx: 300 });
-  game.addShip("b", "B", { x: 533, y: 500, angle: 0 }, "red");
+  game.addShip("b", "B", { x: 500 + 2 * SHIP_RADIUS + 1, y: 500, angle: 0 }, "red");
   (game as any).ships.get("b").hp = 1;
   game.step(1 / 30);
   assert.equal(hpOf(game, "b"), 0);
@@ -191,15 +198,15 @@ test("a destroyed ship is hidden from others and respawns with full hp after a d
   assert.equal(shipOf(game, "b").team, "red");
   const { pos } = shipOf(game, "b");
   const teammate = shipOf(game, "teammate").pos;
-  assert.ok(Math.hypot(pos.x - redBase.x, pos.y - redBase.y) + 16 <= TEAM_BASE_RADIUS);
-  assert.ok(Math.hypot(pos.x - teammate.x, pos.y - teammate.y) >= 32);
+  assert.ok(Math.hypot(pos.x - redBase.x, pos.y - redBase.y) + SHIP_RADIUS <= TEAM_BASE_RADIUS);
+  assert.ok(Math.hypot(pos.x - teammate.x, pos.y - teammate.y) >= 2 * SHIP_RADIUS);
 });
 
 test("teammates bounce without damaging each other and their colors are visible", () => {
   const game = new Game();
   clearAsteroids(game);
   game.addShip("a", "A", { x: 500, y: 500, angle: 0, vx: 200 }, "blue");
-  game.addShip("b", "B", { x: 533, y: 500, angle: 0 }, "blue");
+  game.addShip("b", "B", { x: 500 + 2 * SHIP_RADIUS + 1, y: 500, angle: 0 }, "blue");
   game.step(1 / 30);
   const ships = game.snapshotFor("a");
   assert.deepEqual(ships.map((ship) => [ship.team, ship.hp]), [["blue", 100], ["blue", 100]]);
@@ -292,7 +299,7 @@ test("a ship is pushed out, rebounds, and takes impact damage from an asteroid",
   asteroid.radius = 50;
   asteroid.vx = 0;
   asteroid.vy = 0;
-  ship.x = asteroid.pos.x - asteroid.radius - 16 - 1;
+  ship.x = asteroid.pos.x - asteroid.radius - SHIP_RADIUS - 1;
   ship.y = asteroid.pos.y;
   ship.angle = 0;
   ship.vx = 100;
@@ -300,7 +307,7 @@ test("a ship is pushed out, rebounds, and takes impact damage from an asteroid",
 
   game.step(0.1);
 
-  assert.ok(wrapDelta(ship.x - asteroid.pos.x, WORLD_WIDTH) <= -(asteroid.radius + 16));
+  assert.ok(wrapDelta(ship.x - asteroid.pos.x, WORLD_WIDTH) <= -(asteroid.radius + SHIP_RADIUS));
   assert.ok(ship.vx < 0, "ship should rebound away from the asteroid");
   assert.ok(ship.hp < 100, "ship should take damage from the impact");
 });

@@ -44,3 +44,5 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
 - The client ([`client/src/render.ts`](./client/src/render.ts)) shows a fixed square 900×900 viewport centered on the
   player's own ship, renders nearby asteroids, and interpolates between server snapshots. Shared constants and wrap math
   live in [`shared/src/world.ts`](./shared/src/world.ts).
+- Ships are drawn from [`assets/ship.svg`](./assets/ship.svg), tinted per team color, and collide as circles of
+  `SHIP_RADIUS` (32). [`assets/ship-concepts.svg`](./assets/ship-concepts.svg) is the original design sheet.
