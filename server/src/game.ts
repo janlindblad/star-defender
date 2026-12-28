@@ -23,6 +23,7 @@ import {
   STARTING_SKILL_POINTS,
   TEAM_BASE_RADIUS,
   TEAM_BASES,
+  UPGRADE_DEFINITIONS,
   VIEW_SIZE,
   WORLD_HEIGHT,
   WORLD_WIDTH,
@@ -41,6 +42,7 @@ import {
   type PlayerProgression,
   type RefundFailureReason,
   type UpgradeAttribute,
+  type UpgradeDropState,
   type UpgradeFailureReason,
   type UpgradeRanks,
   type ShipState,
@@ -60,6 +62,11 @@ const ASTEROID_MAX_SPEED = 24;
 const ASTEROID_MAX_RADIUS = 70;
 const MIN_FRAGMENT_RADIUS = 25;
 const STATIONARY_SPLIT_SPEED = 12;
+const UPGRADE_DROP_CHANCE = 0.2;
+const UPGRADE_IAO_CHANCE = 0.05;
+const UPGRADE_DROP_RADIUS = 18;
+const IAO_RADIUS = 42;
+const UPGRADE_DROP_ROTATION_SPEED = 0.5;
 const ASTEROID_SPAWN_POINTS: Vec2[] = [];
 for (let y = 128; y < WORLD_HEIGHT; y += 256) {
   for (let x = y % 512 === 128 ? 128 : 0; x < WORLD_WIDTH; x += 256) {
@@ -116,6 +123,7 @@ interface Ship {
   armor: number;
   armorThreshold: number;
   skillPoints: number;
+  asteroidPoints: number;
   /** Engine output, 0 (off) to 1 (full thrust); builds while thrust is held. Drives the engine flame. */
   throttle: number;
   boostCharge: number;
@@ -163,6 +171,7 @@ export class Game {
   tick = 0;
   private ships = new Map<string, Ship>();
   private asteroids: Asteroid[];
+  private upgradeDrops: UpgradeDropState[] = [];
   /** Simulated time in ms; explosions are aged against it. */
   private clockMs = 0;
   private nextExplosionId = 1;
@@ -174,6 +183,8 @@ export class Game {
   private beams: BeamState[] = [];
   private pendingAsteroids = new Set<Asteroid["origin"]>();
   private nextAsteroidId = 1;
+  private nextIaoId = 1;
+  private nextUpgradeDropId = 1;
   private nextShotId = 1;
   private nextMissileId = 1;
 
@@ -226,6 +237,7 @@ export class Game {
       armor: MAX_ARMOR,
       armorThreshold: ARMOR_THRESHOLD,
       skillPoints: STARTING_SKILL_POINTS,
+      asteroidPoints: 0,
       throttle: 0,
       boostCharge: 0,
       boosting: false,
@@ -269,6 +281,7 @@ export class Game {
     if (!ship) return undefined;
     return {
       skillPoints: ship.skillPoints,
+      asteroidPoints: ship.asteroidPoints,
       upgrades: { ...ship.upgrades },
       inBase: this.isInTeamBase(ship),
       weapon: ship.weapon,
@@ -355,8 +368,15 @@ export class Game {
   private createAsteroid(origin: Asteroid["origin"], pos: Vec2, indomitable = false): Asteroid {
     const speed = indomitable ? IAO_SPEED : Math.random() < 0.5 ? 0 : Math.random() * ASTEROID_MAX_SPEED;
     const direction = Math.random() * Math.PI * 2;
+    let id: string;
+    if (indomitable) {
+      const iaoNumber = this.nextIaoId++;
+      id = iaoNumber === 1 ? "iao" : `iao-${iaoNumber}`;
+    } else {
+      id = `asteroid-${this.nextAsteroidId++}`;
+    }
     return {
-      id: indomitable ? "iao" : `asteroid-${this.nextAsteroidId++}`,
+      id,
       origin,
       pos: { ...pos },
       radius: origin.radius,
@@ -380,6 +400,22 @@ export class Game {
     if (radius < MIN_FRAGMENT_RADIUS) {
       this.addExplosion("rockBreak", asteroid.pos, asteroid.vx, asteroid.vy, asteroid.radius);
       this.asteroids.splice(index, 1);
+      if (Math.random() < UPGRADE_DROP_CHANCE) {
+        if (Math.random() < UPGRADE_IAO_CHANCE) {
+          const iao = this.createAsteroid({ radius: IAO_RADIUS }, asteroid.pos, true);
+          this.asteroids.push(iao);
+          this.aimIaoAtClosestPlayer(iao);
+        } else {
+          this.upgradeDrops.push({
+            id: `upgrade-${this.nextUpgradeDropId++}`,
+            pos: { ...asteroid.pos },
+            radius: UPGRADE_DROP_RADIUS,
+            angle: 0,
+          });
+        }
+      }
+      const shooter = this.ships.get(shot.ownerId);
+      if (shooter) shooter.asteroidPoints++;
       if (!this.asteroids.some((other) => other.origin === asteroid.origin)) {
         this.pendingAsteroids.add(asteroid.origin);
       }
@@ -417,6 +453,7 @@ export class Game {
       for (let i = 0; i < ASTEROID_SPAWN_POINTS.length; i++) {
         const pos = ASTEROID_SPAWN_POINTS[(start + i) % ASTEROID_SPAWN_POINTS.length];
         if (this.asteroids.some((a) => distanceFrom(pos, a.pos) < origin.radius + a.radius)) continue;
+        if (this.upgradeDrops.some((drop) => distanceFrom(pos, drop.pos) < origin.radius + drop.radius)) continue;
         if (liveShips.some((s) => distanceFrom(pos, s) < origin.radius + SHIP_RADIUS)) continue;
         this.asteroids.push(this.createAsteroid(origin, pos));
         this.pendingAsteroids.delete(origin);
@@ -646,6 +683,7 @@ export class Game {
       if (asteroid.indomitable && hitShield) this.aimIaoAtClosestPlayer(asteroid);
       if (asteroid.indomitable) this.faceIaoTowardClosestPlayer(asteroid);
     }
+    for (const drop of this.upgradeDrops) drop.angle += UPGRADE_DROP_ROTATION_SPEED * dt;
   }
 
   private closestPlayerDirection(iao: Asteroid): { dx: number; dy: number; distance: number } | undefined {
@@ -680,6 +718,33 @@ export class Game {
     iao.angle = Math.atan2(direction.dy, direction.dx);
     iao.vx = (direction.dx / direction.distance) * IAO_SPEED;
     iao.vy = (direction.dy / direction.distance) * IAO_SPEED;
+  }
+
+  private collectUpgradeDrop(index: number, ship: Ship): void {
+    this.upgradeDrops.splice(index, 1);
+    const attributes = Object.keys(UPGRADE_DEFINITIONS) as UpgradeAttribute[];
+    const decreaseOptions = attributes.filter((attribute) => ship.upgrades[attribute] > 0);
+    const decreased = decreaseOptions[Math.floor(Math.random() * decreaseOptions.length)];
+    const increaseOptions = attributes.filter((attribute) => attribute !== decreased);
+    const increased = increaseOptions[Math.floor(Math.random() * increaseOptions.length)];
+    const previousMaxHp = ship.maxHp;
+    ship.upgrades[decreased]--;
+    ship.upgrades[increased] += 2;
+    if (decreased === "hull" || increased === "hull") {
+      ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
+      ship.hp = Math.min(ship.maxHp, ship.hp + Math.max(0, ship.maxHp - previousMaxHp));
+    }
+  }
+
+  private resolveUpgradePickups(ship: Ship): void {
+    if (ship.hp <= 0) return;
+    for (let i = 0; i < this.upgradeDrops.length; i++) {
+      const drop = this.upgradeDrops[i];
+      if (distanceFrom(ship, drop.pos) < SHIP_RADIUS + drop.radius) {
+        this.collectUpgradeDrop(i, ship);
+        return;
+      }
+    }
   }
 
   /** Asteroids are equal-mass circles with perfectly elastic (restitution 1) collisions. */
@@ -794,6 +859,7 @@ export class Game {
       }
       moveAgainstBases(s, s, SHIP_RADIUS, s.vx * dt, s.vy * dt, s.team);
       this.resolveAsteroidCollisions(s, boostTime > 0);
+      this.resolveUpgradePickups(s);
     }
   }
 
@@ -1011,6 +1077,20 @@ export class Game {
         angle,
         indomitable,
       }));
+  }
+
+  /** Upgrade drops within the viewer's (wrapped) viewport plus a margin. */
+  upgradeDropsFor(viewerId: string): UpgradeDropState[] {
+    const viewer = this.ships.get(viewerId);
+    if (!viewer) return [];
+    const half = VIEW_SIZE / 2 + INTEREST_MARGIN;
+    return this.upgradeDrops
+      .filter(
+        (drop) =>
+          Math.abs(wrapDelta(drop.pos.x - viewer.x, WORLD_WIDTH)) <= half + drop.radius &&
+          Math.abs(wrapDelta(drop.pos.y - viewer.y, WORLD_HEIGHT)) <= half + drop.radius,
+      )
+      .map((drop) => ({ ...drop, pos: { ...drop.pos } }));
   }
 
   /** Explosions in progress whose blast is within the viewer's (wrapped) viewport plus a margin. */

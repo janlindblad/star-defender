@@ -20,6 +20,7 @@ import {
   type MissileState,
   type ShipState,
   type ShotState,
+  type UpgradeDropState,
 } from "@star-defender/shared";
 
 import { drawExplosion } from "./explosion";
@@ -50,6 +51,7 @@ interface Snapshot {
   time: number;
   ships: Map<string, ShipState>;
   asteroids: Map<string, AsteroidState>;
+  upgradeDrops: Map<string, UpgradeDropState>;
   shots: Map<string, ShotState>;
   missiles: Map<string, MissileState>;
   beams: BeamState[];
@@ -97,6 +99,7 @@ export class Renderer {
   pushSnapshot(
     ships: ShipState[],
     asteroids: AsteroidState[],
+    upgradeDrops: UpgradeDropState[],
     shots: ShotState[],
     explosions: ExplosionState[],
     serverTime: number,
@@ -109,6 +112,7 @@ export class Renderer {
       time,
       ships: new Map(ships.map((s) => [s.id, s])),
       asteroids: new Map(asteroids.map((asteroid) => [asteroid.id, asteroid])),
+      upgradeDrops: new Map(upgradeDrops.map((drop) => [drop.id, drop])),
       shots: new Map(shots.map((shot) => [shot.id, shot])),
       missiles: new Map(missiles.map((missile) => [missile.id, missile])),
       beams,
@@ -147,13 +151,16 @@ export class Renderer {
   private sample(now: number): {
     ships: ShipState[];
     asteroids: AsteroidState[];
+    upgradeDrops: UpgradeDropState[];
     shots: ShotState[];
     missiles: MissileState[];
     beams: BeamState[];
     time: number;
   } {
     const snaps = this.snapshots;
-    if (snaps.length === 0) return { ships: [], asteroids: [], shots: [], missiles: [], beams: [], time: 0 };
+    if (snaps.length === 0) {
+      return { ships: [], asteroids: [], upgradeDrops: [], shots: [], missiles: [], beams: [], time: 0 };
+    }
     const t = this.timeline.renderTime(now);
     let i = snaps.length - 1;
     while (i > 0 && snaps[i].time > t) i--;
@@ -163,6 +170,7 @@ export class Renderer {
       return {
         ships: [...a.ships.values()],
         asteroids: [...a.asteroids.values()],
+        upgradeDrops: [...a.upgradeDrops.values()],
         shots: [...a.shots.values()],
         missiles: [...a.missiles.values()],
         beams: a.beams,
@@ -181,6 +189,7 @@ export class Renderer {
         const prev = a.asteroids.get(asteroid.id);
         return prev ? interpolateAsteroid(prev, asteroid, alpha) : asteroid;
       }),
+      upgradeDrops: [...b.upgradeDrops.values()],
       shots: [...b.shots.values()].map((shot) => {
         const prev = a.shots.get(shot.id);
         return prev ? { ...shot, pos: interpolatePosition(prev.pos, shot.pos, alpha) } : shot;
@@ -218,7 +227,7 @@ export class Renderer {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const { ships, asteroids, shots, missiles, beams, time } = this.sample(now);
+    const { ships, asteroids, upgradeDrops, shots, missiles, beams, time } = this.sample(now);
     const me = ships.find((s) => s.id === myId);
     if (!me) return;
     // Fit the square logical viewport into the window, centered on the player's ship.
@@ -238,6 +247,7 @@ export class Renderer {
       if (iao) this.drawDebugLineToIao(iao, cam.x, cam.y);
     }
     for (const asteroid of asteroids) this.drawAsteroid(asteroid, cam.x, cam.y);
+    for (const drop of upgradeDrops) this.drawUpgradeDrop(drop, cam.x, cam.y);
     for (const s of ships) this.drawShip(s, cam.x, cam.y, s === me ? localAim : undefined);
     ctx.fillStyle = "#fff";
     for (const { pos } of shots) {
@@ -529,6 +539,38 @@ export class Renderer {
     ctx.strokeStyle = "#9ba9b8";
     ctx.lineWidth = 2;
     ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawUpgradeDrop(drop: UpgradeDropState, camX: number, camY: number): void {
+    const { ctx } = this;
+    const x = wrapDelta(drop.pos.x - camX, WORLD_WIDTH);
+    const y = wrapDelta(drop.pos.y - camY, WORLD_HEIGHT);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(drop.angle);
+    ctx.shadowColor = "rgba(91, 255, 190, 0.8)";
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.moveTo(0, -drop.radius);
+    ctx.lineTo(drop.radius, 0);
+    ctx.lineTo(0, drop.radius);
+    ctx.lineTo(-drop.radius, 0);
+    ctx.closePath();
+    ctx.fillStyle = "#174f49";
+    ctx.strokeStyle = "#5bffbe";
+    ctx.lineWidth = 3;
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "#d9fff0";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-drop.radius * 0.45, 0);
+    ctx.lineTo(drop.radius * 0.45, 0);
+    ctx.moveTo(0, -drop.radius * 0.45);
+    ctx.lineTo(0, drop.radius * 0.45);
     ctx.stroke();
     ctx.restore();
   }

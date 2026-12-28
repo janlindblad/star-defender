@@ -63,6 +63,10 @@ The same menu picks your one weapon, which you keep until you change it there ag
 
 Nothing can be fired inside your own base. While there, your hull is repaired at 10% per second and your missiles are restocked.
 Skillpoints are not earned during play yet.
+Destroying an ordinary asteroid with a shot awards one asteroid point to the shooter; splitting one does not.
+An asteroid has a 20% chance to produce a drop when destroyed. In 5% of those cases, another IAO appears immediately
+at the destroyed asteroid; otherwise, it leaves a rotating upgrade pickup. Collecting a pickup lowers one random
+attribute rank by 1 and raises a different rank by 2.
 Only teammates can pass through the indestructible shield; other ships and asteroids bounce off without losing speed to the shield.
 The station and its docking bays are visual only: teammates can enter and leave through the shield as before.
 To change colors, use **Return to lobby** and launch again. The server status page at

@@ -42,6 +42,7 @@ const infoHp = document.getElementById("info-hp") as HTMLElement;
 const infoPoints = document.getElementById("info-points") as HTMLElement;
 const infoWeapon = document.getElementById("info-weapon") as HTMLElement;
 const infoBoost = document.getElementById("info-boost") as HTMLElement;
+const infoAsteroidPoints = document.getElementById("info-asteroid-points") as HTMLElement;
 const hpBar = document.getElementById("hp-bar") as HTMLElement;
 const hpFill = document.getElementById("hp-fill") as HTMLElement;
 const armorBar = document.getElementById("armor-bar") as HTMLElement;
@@ -344,7 +345,7 @@ function setUpgradeMenuOpen(open: boolean): void {
   }
 }
 
-/** The light player info in the side panels: pilot, team, hit points and skill points. */
+/** The light player info in the side panels: pilot, team, hit points, armor and points. */
 function showPilotInfo(me: ShipState | undefined): void {
   infoName.textContent = me?.name ?? "-";
   infoTeam.textContent = me ? me.team : "";
@@ -366,12 +367,14 @@ function showPilotInfo(me: ShipState | undefined): void {
     infoPoints.textContent = "-";
     infoWeapon.textContent = "-";
     infoBoost.textContent = "-";
+    infoAsteroidPoints.textContent = "-";
   }
 }
 
 function updateUpgradeMenu(progress: PlayerProgression): void {
   playerProgression = progress;
   infoPoints.textContent = String(progress.skillPoints);
+  infoAsteroidPoints.textContent = String(progress.asteroidPoints);
   infoBoost.textContent = progress.boostCharge === 1 ? "Ready" : `${Math.floor(progress.boostCharge * 100)}%`;
   const weapon = WEAPON_DEFINITIONS[progress.weapon].label;
   const ammo = progress.weapon === "missile" ? ` ${progress.missiles}/${MISSILE_CAPACITY}` : "";
@@ -495,6 +498,7 @@ function connect(): void {
       renderer.pushSnapshot(
         msg.ships,
         msg.asteroids,
+        msg.upgradeDrops ?? [],
         msg.shots,
         msg.explosions ?? [],
         msg.time,

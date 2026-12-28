@@ -29,6 +29,7 @@ export type UpgradeRanks = Record<UpgradeAttribute, number>;
 
 export interface PlayerProgression {
   skillPoints: number;
+  asteroidPoints: number;
   upgrades: UpgradeRanks;
   inBase: boolean;
   /** The weapon chosen in the home base; kept for the rest of the game. */

@@ -43,6 +43,13 @@ export interface AsteroidState {
   indomitable: boolean;
 }
 
+export interface UpgradeDropState {
+  id: string;
+  pos: Vec2;
+  radius: number;
+  angle: number;
+}
+
 /** What an explosion effect depicts. */
 export type ExplosionKind =
   /** A ship destroyed. */
@@ -139,6 +146,7 @@ export type ServerMessage =
       time: number;
       ships: ShipState[];
       asteroids: AsteroidState[];
+      upgradeDrops: UpgradeDropState[];
       /** Effects in progress near the receiving player: ship explosions, rock debris, ... */
       explosions: ExplosionState[];
       shots: ShotState[];

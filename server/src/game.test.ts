@@ -396,6 +396,7 @@ test("players start at rank ten and spend skillpoints on uncapped upgrades in th
 
   assert.deepEqual(game.progressionFor("pilot"), {
     skillPoints: 6,
+    asteroidPoints: 0,
     upgrades: {
       hull: 10, engine: 10, handling: 10, speed: 10, fireRate: 10, shotDamage: 10,
       boostDuration: 10, boostSpeed: 10, boostRecharge: 10,
@@ -984,6 +985,7 @@ function runFor(game: Game, seconds: number): void {
 
 test("a shot that splits an asteroid makes a small burst where it hit, visible only nearby", () => {
   const { game, target } = shootAsteroid(60);
+  assert.equal(game.progressionFor("a")?.asteroidPoints, 0, "splitting a rock is not a destruction point");
   assert.equal(game["asteroids"].length, 2, "the rock split into two fragments");
   assert.ok(!game["asteroids"].includes(target));
   const [burst, ...others] = game.explosionsFor("a");
@@ -1003,6 +1005,8 @@ test("a shot that splits an asteroid makes a small burst where it hit, visible o
 
 test("a shot that removes a small asteroid makes a fuller burst on the rock, lasting 1.5 s", () => {
   const { game } = shootAsteroid(34);
+  assert.equal(game.progressionFor("a")?.asteroidPoints, 1);
+  assert.equal(game.progressionFor("faraway")?.asteroidPoints, 0, "the shooter alone gets the point");
   const [burst] = game.explosionsFor("a");
   assert.equal(burst.kind, "rockBreak");
   assert.equal(burst.size, 34);
@@ -1011,6 +1015,106 @@ test("a shot that removes a small asteroid makes a fuller burst on the rock, las
   assert.equal(game.explosionsFor("a").length, 1);
   runFor(game, 0.2);
   assert.equal(game.explosionsFor("a").length, 0);
+});
+
+test("destroying an ordinary asteroid can drop an upgrade", () => {
+  const game = new Game();
+  const rock = game["asteroids"].find((asteroid) => !asteroid.indomitable)!;
+  game["asteroids"].splice(0, game["asteroids"].length, rock);
+  Object.assign(rock, { pos: { x: 1000, y: 500 }, radius: 24, origin: { radius: 24 } });
+  game.addShip("a", "A", { x: 900, y: 500 }, "red");
+  const shot = {
+    id: "test-shot",
+    ownerId: "a",
+    team: "red",
+    pos: { x: 976, y: 500 },
+    vx: 1,
+    vy: 0,
+    damage: 5,
+    remaining: 1,
+  };
+  const originalRandom = Math.random;
+  Math.random = () => 0.1;
+  try {
+    game["hitAsteroid"](0, shot, { x: 980, y: 500 });
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(game["upgradeDrops"].length, 1);
+  assert.deepEqual(game["upgradeDrops"][0].pos, { x: 1000, y: 500 });
+  assert.equal(game.upgradeDropsFor("a").length, 1);
+  assert.equal(game.progressionFor("a")?.asteroidPoints, 1);
+});
+
+test("collecting an upgrade adjusts two different attributes without spending skill points", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
+  game["upgradeDrops"].push({ id: "upgrade-test", pos: { x: 2048, y: 2000 }, radius: 18, angle: 0 });
+  const originalRandom = Math.random;
+  Math.random = () => 0.9;
+  try {
+    game.step(1 / 120);
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  const progression = game.progressionFor("a")!;
+  assert.equal(progression.upgrades.shotDamage, 9);
+  assert.equal(progression.upgrades.fireRate, 12);
+  assert.equal(progression.skillPoints, 6);
+  assert.equal(game["upgradeDrops"].length, 0);
+});
+
+test("a rare asteroid drop creates another indomitable asteroid immediately", () => {
+  const game = new Game();
+  const rock = game["asteroids"].find((asteroid) => !asteroid.indomitable)!;
+  game["asteroids"].splice(0, game["asteroids"].length, rock);
+  Object.assign(rock, { pos: { x: 1000, y: 500 }, radius: 24, origin: { radius: 24 } });
+  game.addShip("a", "A", { x: 900, y: 500 }, "red");
+  const shot = {
+    id: "test-shot",
+    ownerId: "a",
+    team: "red",
+    pos: { x: 976, y: 500 },
+    vx: 1,
+    vy: 0,
+    damage: 5,
+    remaining: 1,
+  };
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    game["hitAsteroid"](0, shot, { x: 980, y: 500 });
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  const iaos = game["asteroids"].filter((asteroid) => asteroid.indomitable);
+  assert.equal(iaos.length, 1);
+  assert.equal(iaos[0].id, "iao-2");
+  assert.deepEqual(iaos[0].pos, { x: 1000, y: 500 });
+  assert.equal(Math.hypot(iaos[0].vx, iaos[0].vy), 180);
+  assert.equal(game.progressionFor("a")?.upgrades.hull, 10);
+  assert.equal(game["upgradeDrops"].length, 0);
+});
+
+test("collecting an upgrade never creates an indomitable asteroid", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
+  game["upgradeDrops"].push({ id: "upgrade-test", pos: { x: 2048, y: 2000 }, radius: 18, angle: 0 });
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    game.step(1 / 120);
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(game["asteroids"].filter((asteroid) => asteroid.indomitable).length, 0);
+  assert.equal(game["upgradeDrops"].length, 0);
 });
 
 test("a shot glancing off the indomitable asteroid leaves it intact and gives a brief ricochet spark", () => {
