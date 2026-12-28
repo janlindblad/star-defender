@@ -30,10 +30,10 @@ export class TurretAim {
     }
   }
 
-  nudge(direction: -1 | 1, shipAngle: number | undefined): void {
+  nudge(direction: -1 | 1, shipAngle: number | undefined, step = AIM_STEP): void {
     const angle = this.angle ?? shipAngle;
     if (angle === undefined) return;
-    this.angle = wrapDelta(angle + direction * AIM_STEP, 2 * Math.PI);
+    this.angle = wrapDelta(angle + direction * step, 2 * Math.PI);
     this.resetMotion();
   }
 }

@@ -53,7 +53,7 @@ function hash(x: number, y: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-function hpColor(hp: number, maxHp: number): string {
+export function hpColor(hp: number, maxHp: number): string {
   const fraction = hp / maxHp;
   if (fraction >= 0.25) return "#4f8";
   if (fraction > 0.1) return "#fd3";
@@ -564,19 +564,20 @@ export class Renderer {
 
   private drawHud(me: ShipState): void {
     const { ctx } = this;
-    ctx.fillStyle = "rgba(255,255,255,0.8)";
-    ctx.font = "14px ui-monospace, monospace";
-    ctx.textAlign = "left";
-    ctx.fillText(`x ${Math.round(me.pos.x)}  y ${Math.round(me.pos.y)}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 22);
-    ctx.fillText(`${Math.round(this.fps)} fps`, -VIEW_SIZE / 2 + 160, -VIEW_SIZE / 2 + 22);
-    ctx.fillText(`ships in view ${this.playerCount}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 42);
-    ctx.fillText(`hp ${me.hp} / ${me.maxHp}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 62);
     if (this.debug) {
-      ctx.fillText(
+      // Diagnostics, lower-left corner (bottom line first, growing upward).
+      const lines = [
+        `x ${Math.round(me.pos.x)}  y ${Math.round(me.pos.y)}   ${Math.round(this.fps)} fps`,
+        `ships in view ${this.playerCount}`,
+        `hp ${me.hp} / ${me.maxHp}`,
         `delay ${Math.round(this.timeline.delayMs)} ms  jitter ${Math.round(this.timeline.jitterMs)} ms`,
-        -VIEW_SIZE / 2 + 12,
-        -VIEW_SIZE / 2 + 82,
-      );
+      ];
+      ctx.fillStyle = "rgba(255,255,255,0.8)";
+      ctx.font = "14px ui-monospace, monospace";
+      ctx.textAlign = "left";
+      lines.forEach((line, i) => {
+        ctx.fillText(line, -VIEW_SIZE / 2 + 12, VIEW_SIZE / 2 - 12 - (lines.length - 1 - i) * 20);
+      });
     }
 
     if (me.hp <= 0) {

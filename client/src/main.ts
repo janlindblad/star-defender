@@ -13,7 +13,9 @@ import {
   type TeamColor,
 } from "@star-defender/shared";
 import { TurretAim } from "./aim";
-import { Renderer } from "./render";
+import { HoldTracker } from "./hold-tracker";
+import { Renderer, hpColor } from "./render";
+import { mountTouchControls, showHeldControls } from "./touch-controls";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const loginEl = document.getElementById("login") as HTMLDivElement;
@@ -29,6 +31,12 @@ const upgradeToggle = document.getElementById("upgrade-toggle") as HTMLButtonEle
 const upgradePanel = document.getElementById("upgrade-panel") as HTMLDivElement;
 const upgradePoints = document.getElementById("upgrade-points") as HTMLSpanElement;
 const upgradeStatus = document.getElementById("upgrade-status") as HTMLDivElement;
+const infoName = document.getElementById("info-name") as HTMLElement;
+const infoTeam = document.getElementById("info-team") as HTMLElement;
+const infoHp = document.getElementById("info-hp") as HTMLElement;
+const infoPoints = document.getElementById("info-points") as HTMLElement;
+const hpBar = document.getElementById("hp-bar") as HTMLElement;
+const hpFill = document.getElementById("hp-fill") as HTMLElement;
 
 const NAME_KEY = "star-defender.pilot-name";
 const TEAM_KEY = "star-defender.team";
@@ -128,17 +136,22 @@ function serverAddress(): string {
 }
 
 const keys = new Set<string>();
+/** Which on-screen buttons are held (the same controls exist on both sidebars). */
+const holds = new HoldTracker();
 const aim = new TurretAim();
+/** Turret rotation speed while an on-screen aim button is held. */
+const AIM_BUTTON_RATE = 1.6; // rad/s
+const AIM_SEND_INTERVAL = 1 / 30; // s; keeps held rotation at the server tick rate
 let shipAngle: number | undefined;
 let mouseFire = false;
 
 function currentInput(): InputState {
-  const left = keys.has("ArrowLeft") || keys.has("KeyA");
-  const right = keys.has("ArrowRight") || keys.has("KeyD");
+  const left = keys.has("ArrowLeft") || keys.has("KeyA") || holds.isHeld("left");
+  const right = keys.has("ArrowRight") || keys.has("KeyD") || holds.isHeld("right");
   return {
-    thrust: keys.has("ArrowUp") || keys.has("KeyW"),
+    thrust: keys.has("ArrowUp") || keys.has("KeyW") || holds.isHeld("thrust"),
     turn: left === right ? 0 : left ? -1 : 1,
-    fire: keys.has("Space") || mouseFire,
+    fire: keys.has("Space") || mouseFire || holds.isHeld("fire"),
     aimAngle: aim.angle,
   };
 }
@@ -158,6 +171,16 @@ function sendInput(): void {
   lastSent = input;
   const msg: ClientMessage = { type: "input", ...input };
   ws.send(JSON.stringify(msg));
+}
+
+mountTouchControls(document.querySelectorAll<HTMLElement>(".touch-mount"), holds, () => {
+  showHeldControls(holds);
+  sendInput();
+});
+
+function releaseOnScreenControls(): void {
+  holds.clear();
+  showHeldControls(holds);
 }
 
 const CONTROL_KEYS = new Set([
@@ -192,6 +215,7 @@ window.addEventListener("keyup", (e) => {
 });
 window.addEventListener("blur", () => {
   keys.clear();
+  releaseOnScreenControls();
   mouseFire = false;
   aim.resetMotion();
   sendInput();
@@ -248,6 +272,7 @@ function showLogin(message: string): void {
   setUpgradeMenuOpen(false);
   lastSent = undefined;
   keys.clear();
+  releaseOnScreenControls();
   mouseFire = false;
   shipAngle = undefined;
   aim.angle = undefined;
@@ -258,6 +283,7 @@ function showLogin(message: string): void {
   loginEl.classList.remove("hidden");
   leaveButton.classList.add("hidden");
   lockButton.classList.add("hidden");
+  showPilotInfo(undefined);
   teamPicker.disabled = false;
   nameInput.focus();
 }
@@ -268,6 +294,7 @@ function setUpgradeMenuOpen(open: boolean): void {
   if (upgradeMenuOpen) {
     upgradeStatus.textContent = "";
     keys.clear();
+    releaseOnScreenControls();
     mouseFire = false;
     aim.resetMotion();
     if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -275,8 +302,24 @@ function setUpgradeMenuOpen(open: boolean): void {
   }
 }
 
+/** The light player info in the side panels: pilot, team, hit points and skill points. */
+function showPilotInfo(me: { name: string; team: TeamColor; hp: number; maxHp: number } | undefined): void {
+  infoName.textContent = me?.name ?? "-";
+  infoTeam.textContent = me ? me.team : "";
+  infoTeam.style.color = me ? TEAM_COLORS[me.team] : "";
+  infoName.style.color = me ? TEAM_COLORS[me.team] : "";
+  infoHp.textContent = me ? `${me.hp} / ${me.maxHp}` : "-";
+  const fraction = me ? Math.max(0, Math.min(1, me.hp / me.maxHp)) : 0;
+  hpFill.style.width = `${fraction * 100}%`;
+  hpFill.style.backgroundColor = me ? hpColor(me.hp, me.maxHp) : "";
+  hpBar.setAttribute("aria-valuenow", me ? String(me.hp) : "0");
+  hpBar.setAttribute("aria-valuemax", me ? String(me.maxHp) : "0");
+  if (!me) infoPoints.textContent = "-";
+}
+
 function updateUpgradeMenu(progress: PlayerProgression): void {
   playerProgression = progress;
+  infoPoints.textContent = String(progress.skillPoints);
   upgradeToggle.classList.toggle("hidden", !progress.inBase);
   if (!progress.inBase) setUpgradeMenuOpen(false);
   upgradePoints.textContent = String(progress.skillPoints);
@@ -369,7 +412,9 @@ function connect(): void {
     } else if (msg.type === "teams") {
       showTeams(msg.counts);
     } else if (msg.type === "state") {
-      shipAngle = msg.ships.find((s) => s.id === myId)?.angle;
+      const me = msg.ships.find((s) => s.id === myId);
+      shipAngle = me?.angle;
+      showPilotInfo(me);
       renderer.playerCount = msg.ships.length;
       renderer.respawnIn = msg.respawnIn;
       // A server that predates explosions omits the field.
@@ -406,10 +451,27 @@ function connect(): void {
 
 connect();
 
+let lastFrameTime = performance.now();
+let aimHeldTime = 0;
+
 function frame(): void {
+  const now = performance.now();
+  const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
+  lastFrameTime = now;
   if (myId) {
+    // Held on-screen aim buttons rotate the turrets steadily, sent at no more than the server tick rate.
+    const direction = (holds.isHeld("aimRight") ? 1 : 0) - (holds.isHeld("aimLeft") ? 1 : 0);
+    if (direction !== 0) {
+      aimHeldTime += dt;
+      if (aimHeldTime >= AIM_SEND_INTERVAL) {
+        aim.nudge(direction as -1 | 1, shipAngle, AIM_BUTTON_RATE * aimHeldTime);
+        aimHeldTime = 0;
+      }
+    } else {
+      aimHeldTime = 0;
+    }
     if (lastSent?.aimAngle !== aim.angle) sendInput();
-    renderer.draw(myId, performance.now(), aim.angle);
+    renderer.draw(myId, now, aim.angle);
   }
   requestAnimationFrame(frame);
 }

@@ -27,7 +27,18 @@ Controls: **W / ↑** thrust, **A / ←** and **D / →** turn, **Space** or **l
 Aim follows the direction of the flick, not the cursor position, and stays set until you aim again.
 Tap **X** to nudge clockwise or **Z** to nudge counterclockwise by 2°. Until you aim, the turrets point
 along the ship's heading. **Lock pointer** lets you aim past the edges of the screen; **Esc** releases it.
+The same flight controls are available as on-screen hold-to-use buttons (thrust, turn, fire, rotate turrets) for touch
+devices, on both sides of the game. Use any mix of keyboard, mouse and buttons; several fingers can hold different
+buttons at once.
 Open several browser tabs to see multiple players in the same world.
+
+### Layout
+
+The game view is always square. On landscape screens the leftover space becomes a left and a right sidebar; on portrait
+screens it becomes a footer split into the same two halves. Each half shows light player info (pilot, team, hull,
+skill points) and the full set of on-screen controls; the base upgrade, pointer lock and return-to-lobby buttons are in
+the right half. The coordinates, frame rate and timing diagnostics are only shown with `?debug`, in the lower-left
+corner of the game view.
 
 Players who choose the same color are teammates: their ships still collide, but do not damage one another.
 The eight color-coded team bases sit at equal intervals around a ring. Players join and respawn in separate,
