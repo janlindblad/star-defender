@@ -13,9 +13,9 @@
       <stop offset="1" stop-color="#35445B"/>
     </linearGradient>
     <linearGradient id="teamArmor" x1="0" y1="0" x2="0" y2="1">
-      <stop stop-color="var(--team-color, #35D1FF)" stop-opacity=".88"/>
+      <stop stop-color="var(--team-color, #35D1FF)"/>
       <stop offset=".48" stop-color="var(--team-color, #35D1FF)"/>
-      <stop offset="1" stop-color="var(--team-color, #35D1FF)" stop-opacity=".68"/>
+      <stop offset="1" stop-color="var(--team-color, #35D1FF)"/>
     </linearGradient>
     <linearGradient id="blueSteel" x1="0" y1="0" x2="0" y2="1">
       <stop stop-color="#B3D8ED"/>
@@ -86,11 +86,11 @@
   <g transform="translate(176 350) scale(1 2)">
     <ellipse cx="137" cy="68" rx="70" ry="25" fill="#1472BA" opacity=".22" filter="url(#softGlow)"/>
     <ellipse cx="137" cy="144" rx="70" ry="25" fill="#1472BA" opacity=".22" filter="url(#softGlow)"/>
-    <path d="M148 70 245 45l86 19-16 31-167 15zM148 136l97 25 86-19-16-31-167-15z" fill="#465B72" stroke="#9CB0C4" stroke-opacity=".6"/>
-    <path d="m193 74 42-19 57 13-27 21zM193 132l42 19 57-13-27-21z" fill="#9DB2C7" opacity=".65"/>
-    <path d="m247 79 82-33 86 13-43 35zM247 127l82 33 86-13-43-35z" fill="#33465C" stroke="#7D94AA" stroke-opacity=".75"/>
-    <path d="M105 64 135 50 219 59 258 72v17l-39 13-84 10-30-14zM105 150 135 164 219 155l39-13v-17l-39-13-84-10-30 14z" fill="#283A50" stroke="#A7B8C8" stroke-opacity=".8" stroke-width="2"/>
-    <path d="M135 56 216 64l28 10v12l-28 9-81 9-20-10V66zM135 158l81-8 28-10v-12l-28-9-81-9-20 10v28z" fill="#53697F" stroke="#879BAE" stroke-opacity=".65"/>
+    <path d="M148 70 245 45l86 19-16 31-167 15zM148 136l97 25 86-19-16-31-167-15z" class="team-plate" stroke="#9CB0C4" stroke-opacity=".6"/>
+    <path d="m193 74 42-19 57 13-27 21zM193 132l42 19 57-13-27-21z" class="team-plate"/>
+    <path d="m247 79 82-33 86 13-43 35zM247 127l82 33 86-13-43-35z" class="team-plate" stroke="#7D94AA" stroke-opacity=".75"/>
+    <path d="M105 64 135 50 219 59 258 72v17l-39 13-84 10-30-14zM105 150 135 164 219 155l39-13v-17l-39-13-84-10-30 14z" class="team-plate" stroke="#A7B8C8" stroke-opacity=".8" stroke-width="2"/>
+    <path d="M135 56 216 64l28 10v12l-28 9-81 9-20-10V66zM135 158l81-8 28-10v-12l-28-9-81-9-20 10v28z" class="team-plate" stroke="#879BAE" stroke-opacity=".65"/>
     <path d="M107 67h15v19h-15zM107 127h15v19h-15z" fill="#111D2A" stroke="#BBC9D6" stroke-width="2"/>
     <ellipse cx="109" cy="76.5" rx="5" ry="6.5" fill="url(#glowBlue)"/>
     <ellipse cx="109" cy="136.5" rx="5" ry="6.5" fill="url(#glowBlue)"/>
@@ -98,8 +98,8 @@
     <path d="m535 76 115-20 297 49-297 49-115-20z" fill="url(#ramA)" stroke="#EFF6FC" stroke-opacity=".8" stroke-width="2"/>
     <path d="m548 76 102-18 246 47" stroke="#F4F8FC" stroke-opacity=".45" stroke-width="2"/>
     <path d="m548 134 102 18 246-47" stroke="#243449" stroke-opacity=".55" stroke-width="3"/>
-    <path d="M164 84h27l16 21-16 21h-27z" fill="#43576D" stroke="#A3B4C4" stroke-opacity=".75" stroke-width="2"/>
-    <path d="M170 89h13l12 16h-25zM170 121h13l12-16h-25z" fill="#60758A" opacity=".8"/>
+    <path d="M164 84h27l16 21-16 21h-27z" class="team-plate" stroke="#A3B4C4" stroke-opacity=".75" stroke-width="2"/>
+    <path d="M170 89h13l12 16h-25zM170 121h13l12-16h-25z" class="team-plate"/>
     <path d="M190 105h286" stroke="#DDE8F0" stroke-opacity=".45" stroke-width="2"/>
     <path d="M219 91h186M219 119h186" stroke="#52677D" stroke-opacity=".6" stroke-width="2"/>
     <path d="m566 80 46-41 69 21-31 22zM566 130l46 41 69-21-31-22z" class="team-plate" stroke="#A8BCCF" stroke-opacity=".72"/>
@@ -116,7 +116,7 @@
     <path d="M304 88h82v13h-82z" fill="#B9E6F5" opacity=".8"/>
     <path d="m433 91 56-3 15 7-71 2z" fill="#18283A" opacity=".75"/>
     <path d="M235 111h98" stroke="#3B5066" stroke-width="5"/>
-    <path d="m374 75 62 0 18 7-18 7h-62l12-7zM374 135h62l18-7-18-7h-62l12 7z" fill="#72879A" opacity=".95"/>
+    <path d="m374 75 62 0 18 7-18 7h-62l12-7zM374 135h62l18-7-18-7h-62l12 7z" class="team-plate"/>
     <!-- Paired autocannon turrets on the forward fin mounts -->
     <path d="M570 67h35v13h-35zM570 130h35v13h-35z" fill="#26394D" stroke="#C1CED9" stroke-width="2"/>
     <path d="M577 63h19v10h-19zM577 137h19v10h-19z" fill="#778B9D" stroke="#D3DDE5" stroke-width="2"/>
