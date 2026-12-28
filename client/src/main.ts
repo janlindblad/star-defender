@@ -5,6 +5,7 @@ import {
   CANNON_MODES,
   CANNON_MODE_LABELS,
   DEFAULT_TEAM,
+  DEFAULT_GAME_SIZE,
   MAX_ARMOR,
   MISSILE_CAPACITY,
   TEAM_COLORS,
@@ -12,12 +13,15 @@ import {
   UPGRADE_MAX_RANKS,
   WEAPON_DEFINITIONS,
   WEAPON_SLOTS,
+  WORLDS,
   isCannonMode,
+  isGameSize,
   isTeamColor,
   isUpgradeAttribute,
   upgradeValue,
   type BaseState,
   type ClientMessage,
+  type GameSize,
   type InputState,
   type PlayerProgression,
   type ShipState,
@@ -46,6 +50,7 @@ const loginEl = document.getElementById("login") as HTMLDivElement;
 const form = document.getElementById("login-form") as HTMLFormElement;
 const nameInput = document.getElementById("name") as HTMLInputElement;
 const teamPicker = document.getElementById("team-picker") as HTMLFieldSetElement;
+const sizePicker = document.getElementById("game-size") as HTMLSelectElement;
 const palette = document.getElementById("team") as HTMLDivElement;
 const teamStatus = document.getElementById("team-status") as HTMLElement;
 const leaveButton = document.getElementById("leave") as HTMLButtonElement;
@@ -94,6 +99,7 @@ const AIM_HOLD_RATE = Math.PI / 2; // rad/s
 
 const NAME_KEY = "star-defender.pilot-name";
 const TEAM_KEY = "star-defender.team";
+const SIZE_KEY = "star-defender.size";
 
 function readPreference(key: string): string | null {
   try {
@@ -116,22 +122,33 @@ function savePreference(key: string, value: string): boolean {
 
 const url = new URL(location.href);
 const linkTeam = url.searchParams.get("team");
+const linkSize = url.searchParams.get("size");
 const savedTeam = readPreference(TEAM_KEY);
-let selectedTeam = isTeamColor(linkTeam) ? linkTeam : isTeamColor(savedTeam) ? savedTeam : DEFAULT_TEAM;
+const savedSize = readPreference(SIZE_KEY);
+const invitedSize = isGameSize(linkSize) ? linkSize : linkSize === null && isTeamColor(linkTeam) ? DEFAULT_GAME_SIZE : undefined;
+let selectedSize = invitedSize ?? (isGameSize(savedSize) ? savedSize : DEFAULT_GAME_SIZE);
+const invitedTeam = isTeamColor(linkTeam) && WORLDS[selectedSize].bases.some(({ team }) => team === linkTeam) ? linkTeam : undefined;
+let selectedTeam = invitedTeam ?? (isTeamColor(savedTeam) ? savedTeam : DEFAULT_TEAM);
+sizePicker.value = selectedSize;
 nameInput.value = (readPreference(NAME_KEY) ?? "").slice(0, nameInput.maxLength);
 nameInput.addEventListener("input", () => savePreference(NAME_KEY, nameInput.value));
 
-if (isTeamColor(linkTeam)) {
-  // Apply an invite once so later reloads honor a manually chosen team.
-  if (savePreference(TEAM_KEY, linkTeam)) {
+// Apply an invite once so later reloads honor manually chosen preferences.
+if (linkSize !== null && !isGameSize(linkSize)) {
+  statusEl.textContent = "Unknown game size in link. Please choose a size.";
+} else if (linkTeam !== null && !invitedTeam) {
+  statusEl.textContent = "That team is not available in this game size.";
+} else if (linkSize !== null || linkTeam !== null) {
+  const savedInviteSize = !invitedSize || savePreference(SIZE_KEY, invitedSize);
+  const savedInviteTeam = !invitedTeam || savePreference(TEAM_KEY, invitedTeam);
+  if (savedInviteSize && savedInviteTeam) {
+    url.searchParams.delete("size");
     url.searchParams.delete("team");
     history.replaceState(history.state, "", url);
   }
-} else if (linkTeam !== null) {
-  statusEl.textContent = "Unknown team color in link. Please choose a team.";
 }
 
-const teamCounts = new Map<TeamColor, HTMLSpanElement>();
+const teamCards = new Map<TeamColor, { label: HTMLLabelElement; radio: HTMLInputElement; count: HTMLSpanElement }>();
 for (const team of Object.keys(TEAM_COLORS).filter(isTeamColor)) {
   const label = document.createElement("label");
   label.style.setProperty("--team-color", TEAM_COLORS[team]);
@@ -154,20 +171,41 @@ for (const team of Object.keys(TEAM_COLORS).filter(isTeamColor)) {
   const count = document.createElement("span");
   count.className = "team-count";
   count.textContent = "Unknown";
-  teamCounts.set(team, count);
+  teamCards.set(team, { label, radio, count });
   card.append(swatch, name, count);
   label.append(radio, card);
   palette.append(label);
 }
 
-function showTeams(counts?: Partial<Record<TeamColor, number>>): void {
+const lobbyCounts = new Map<GameSize, Partial<Record<TeamColor, number>>>();
+
+function teamForSize(): TeamColor {
+  const { bases } = WORLDS[selectedSize];
+  return bases.some((base) => base.team === selectedTeam) ? selectedTeam : bases[0].team;
+}
+
+function showTeams(): void {
+  const counts = lobbyCounts.get(selectedSize);
+  const checkedTeam = teamForSize();
+  const { bases } = WORLDS[selectedSize];
   teamStatus.textContent = counts ? "Players currently in game" : "Team activity unavailable; reconnecting...";
-  for (const [team, label] of teamCounts) {
-    const count = counts?.[team] ?? 0;
-    label.textContent = !counts ? "Unknown" : count === 0 ? "Inactive" : `${count} online`;
-    label.classList.toggle("active", count > 0);
+  for (const [team, { label, radio, count }] of teamCards) {
+    radio.disabled = !bases.some((base) => base.team === team);
+    label.classList.toggle("hidden", radio.disabled);
+    radio.checked = team === checkedTeam;
+    const online = counts?.[team] ?? 0;
+    count.textContent = !counts ? "Unknown" : online === 0 ? "Inactive" : `${online} online`;
+    count.classList.toggle("active", online > 0);
   }
 }
+
+sizePicker.addEventListener("change", () => {
+  if (!isGameSize(sizePicker.value)) return;
+  selectedSize = sizePicker.value;
+  savePreference(SIZE_KEY, selectedSize);
+  showTeams();
+});
+showTeams();
 
 const renderer = new Renderer(canvas);
 let ws: WebSocket | undefined;
@@ -426,6 +464,7 @@ function showLogin(message: string): void {
   showPilotInfo(undefined);
   showWeapon(undefined, false);
   teamPicker.disabled = false;
+  sizePicker.disabled = false;
   nameInput.focus();
 }
 
@@ -479,7 +518,7 @@ const baseAlerts = new BaseAlertTracker(BASE_SHIELD_MAX, BASE_ARMOR_MAX);
 /** Direction and rough distance to the home base, its shield and armor, and warnings when it is being hit. */
 function showBaseInfo(me: ShipState | undefined, bases: BaseState[], nowMs: number): void {
   const base = me ? bases.find((entry) => entry.team === me.team) : undefined;
-  const bearing = me ? baseBearing(me.pos, me.team) : undefined;
+  const bearing = me ? baseBearing(me.pos, me.team, selectedSize) : undefined;
   const color = me ? TEAM_COLORS[me.team] : "";
   baseArrow.style.color = color;
   baseArrowRotor.style.display = bearing && bearing.band !== "home" ? "" : "none";
@@ -648,10 +687,11 @@ form.addEventListener("submit", (e) => {
   e.preventDefault();
   if (pendingJoin || myId) return;
   audio.unlock();
-  pendingJoin = { type: "join", name: nameInput.value, team: selectedTeam };
+  pendingJoin = { type: "join", name: nameInput.value, team: teamForSize(), size: selectedSize };
   savePreference(NAME_KEY, pendingJoin.name);
   statusEl.textContent = "Connecting...";
   teamPicker.disabled = true;
+  sizePicker.disabled = true;
   connect();
   sendJoin();
 });
@@ -683,16 +723,22 @@ function connect(): void {
     if (msg.type === "welcome") {
       pendingJoin = undefined;
       myId = msg.id;
+      selectedSize = msg.size;
+      renderer.world = WORLDS[msg.size];
       loginEl.classList.add("hidden");
       leaveButton.classList.remove("hidden");
       lockButton.classList.toggle("hidden", typeof canvas.requestPointerLock !== "function");
     } else if (msg.type === "teams") {
-      showTeams(msg.counts);
+      lobbyCounts.set(msg.size, msg.counts);
+      if (msg.size === selectedSize) showTeams();
+    } else if (msg.type === "join-rejected") {
+      pendingJoin = undefined;
+      showLogin("That team is not available in this game size.");
     } else if (msg.type === "state") {
       const me = msg.ships.find((s) => s.id === myId);
       const now = performance.now();
       if (me) {
-        audio.update(me.pos, msg.weaponFires ?? [], msg.beams ?? [], msg.explosions ?? []);
+        audio.update(me.pos, msg.weaponFires ?? [], msg.beams ?? [], msg.explosions ?? [], renderer.world.size);
         if (playerProgression && msg.player.hits > playerProgression.hits) {
           renderer.flashHit(now);
           audio.playerHit();
@@ -746,6 +792,7 @@ function connect(): void {
     if (wasPlaying || wasJoining) {
       showLogin(returningToLobby ? "" : wasPlaying ? "Disconnected from server" : "Could not connect to server");
     }
+    lobbyCounts.clear();
     showTeams();
     if (returningToLobby) connect();
     else reconnectTimer = window.setTimeout(connect, 2000);

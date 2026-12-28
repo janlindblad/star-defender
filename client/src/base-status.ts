@@ -1,4 +1,4 @@
-import { TEAM_BASES, TEAM_BASE_RADIUS, WORLD_HEIGHT, WORLD_WIDTH, wrapDelta } from "@star-defender/shared";
+import { DEFAULT_GAME_SIZE, TEAM_BASE_RADIUS, WORLDS, wrapDelta, type GameSize } from "@star-defender/shared";
 import type { BaseState, TeamColor, Vec2 } from "@star-defender/shared";
 
 export type BaseDistance = "home" | "near" | "medium" | "far";
@@ -20,11 +20,12 @@ export function distanceBand(distance: number): BaseDistance {
 }
 
 /** Direction and coarse distance to a team's base by the shortest way around the wrapping world. */
-export function baseBearing(from: Vec2, team: TeamColor): BaseBearing | undefined {
-  const base = TEAM_BASES.find((entry) => entry.team === team);
+export function baseBearing(from: Vec2, team: TeamColor, size: GameSize = DEFAULT_GAME_SIZE): BaseBearing | undefined {
+  const world = WORLDS[size];
+  const base = world.bases.find((entry) => entry.team === team);
   if (!base) return undefined;
-  const dx = wrapDelta(base.x - from.x, WORLD_WIDTH);
-  const dy = wrapDelta(base.y - from.y, WORLD_HEIGHT);
+  const dx = wrapDelta(base.x - from.x, world.size);
+  const dy = wrapDelta(base.y - from.y, world.size);
   const distance = Math.hypot(dx, dy);
   return { angle: Math.atan2(dy, dx), distance, band: distanceBand(distance) };
 }

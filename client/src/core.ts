@@ -1,9 +1,9 @@
-import { TEAM_COLORS, WORLD_HEIGHT, WORLD_WIDTH, wrapDelta, type EnergyCoreState, type ShipState } from "@star-defender/shared";
+import { TEAM_COLORS, WORLD_WIDTH, wrapDelta, type EnergyCoreState, type ShipState } from "@star-defender/shared";
 import { interpolatePosition } from "./interpolation";
 
-export function interpolateCore(previous: EnergyCoreState | undefined, core: EnergyCoreState, alpha: number): EnergyCoreState {
+export function interpolateCore(previous: EnergyCoreState | undefined, core: EnergyCoreState, alpha: number, size = WORLD_WIDTH): EnergyCoreState {
   if (!previous || previous.storedAt !== core.storedAt) return core;
-  return { ...core, pos: interpolatePosition(previous.pos, core.pos, alpha) };
+  return { ...core, pos: interpolatePosition(previous.pos, core.pos, alpha, size) };
 }
 
 export function drawCore(
@@ -13,15 +13,16 @@ export function drawCore(
   camX: number,
   camY: number,
   time: number,
+  size = WORLD_WIDTH,
 ): void {
-  const x = wrapDelta(core.pos.x - camX, WORLD_WIDTH);
-  const y = wrapDelta(core.pos.y - camY, WORLD_HEIGHT);
+  const x = wrapDelta(core.pos.x - camX, size);
+  const y = wrapDelta(core.pos.y - camY, size);
   const carrier = ships.find((ship) => ship.id === core.carrierId && ship.hp > 0);
   const color = TEAM_COLORS[core.team];
   ctx.save();
   if (carrier) {
-    const dx = wrapDelta(carrier.pos.x - core.pos.x, WORLD_WIDTH);
-    const dy = wrapDelta(carrier.pos.y - core.pos.y, WORLD_HEIGHT);
+    const dx = wrapDelta(carrier.pos.x - core.pos.x, size);
+    const dy = wrapDelta(carrier.pos.y - core.pos.y, size);
     const length = Math.hypot(dx, dy) || 1;
     const offsetX = -dy / length * 5;
     const offsetY = dx / length * 5;

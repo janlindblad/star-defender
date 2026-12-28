@@ -6,6 +6,7 @@ import type {
   UpgradeFailureReason,
 } from "./upgrades";
 import type { CannonMode, WeaponType } from "./weapons";
+import type { GameSize } from "./world";
 
 export const SERVER_PORT = 8080;
 
@@ -165,7 +166,7 @@ export interface InputState {
 
 /** Messages sent from client to server. */
 export type ClientMessage =
-  | { type: "join"; name: string; team: TeamColor }
+  | { type: "join"; name: string; team: TeamColor; size: GameSize }
   | { type: "upgrade"; attribute: UpgradeAttribute }
   | { type: "refund"; attribute: UpgradeAttribute }
   | { type: "upgrade-all"; attribute: UpgradeAttribute }
@@ -177,8 +178,9 @@ export type ClientMessage =
 
 /** Messages sent from server to client. */
 export type ServerMessage =
-  | { type: "welcome"; id: string }
-  | { type: "teams"; counts: Partial<Record<TeamColor, number>> }
+  | { type: "welcome"; id: string; size: GameSize }
+  | { type: "teams"; size: GameSize; counts: Partial<Record<TeamColor, number>> }
+  | { type: "join-rejected"; reason: "team-unavailable" }
   /** Ships, asteroids, and shots visible to the receiving player. */
   | { type: "upgrade-result"; attribute: UpgradeAttribute; success: true }
   | { type: "upgrade-result"; attribute: UpgradeAttribute; success: false; reason: UpgradeFailureReason }

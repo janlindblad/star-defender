@@ -1,5 +1,6 @@
 import {
-  BASE_ARMOR_RADIUS,
+  BASE_CANNON_MOUNTS,
+  DEFAULT_GAME_SIZE,
   EXPLOSION_DURATION_MS,
   EXPLOSION_REACH,
   LASER_BOUNCE_LOSS,
@@ -7,11 +8,10 @@ import {
   SHIP_RADIUS,
   SHOT_RADIUS,
   TEAM_BASE_RADIUS,
-  TEAM_BASES,
+  STATION_SIZE,
   TEAM_COLORS,
   VIEW_SIZE,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
+  WORLDS,
   explosionCenter,
   wrap,
   wrapDelta,
@@ -51,8 +51,6 @@ const MAX_FLAME_LENGTH = 140;
 /** The plasma trail is drawn relative to the engine nozzles, which sit at the rear of the hull (half its length). */
 const ENGINE_OFFSET = (SHIP_RADIUS * HULL_LENGTH_IN_RADII) / 2 - 8;
 const STAR_CELL = 128;
-const STATION_SIZE = TEAM_BASE_RADIUS * 1.8;
-const BASE_CANNON_MOUNT = BASE_ARMOR_RADIUS - 10;
 const SHIP_ART_UNIT = SHIP_SPRITE_WIDTH / SHIP_VIEWBOX.width;
 const CANNON_LIGHTS = [
   { id: "autocannon-front-top", x: 36, y: -9 },
@@ -94,6 +92,7 @@ function asteroidSeed(id: string): number {
 }
 
 export class Renderer {
+  world = WORLDS[DEFAULT_GAME_SIZE];
   private ctx: CanvasRenderingContext2D;
   private snapshots: Snapshot[] = [];
   private turretAngles = new Map<string, Partial<Record<ShipTurretId, number>>>();
@@ -234,25 +233,25 @@ export class Renderer {
     return {
       time: t,
       bases: alpha < 0.5 ? a.bases : b.bases,
-      cores: [...b.cores.values()].map((core) => interpolateCore(a.cores.get(core.team), core, alpha)),
+      cores: [...b.cores.values()].map((core) => interpolateCore(a.cores.get(core.team), core, alpha, this.world.size)),
       ships: [...b.ships.values()].map((s) => {
         const prev = a.ships.get(s.id);
         // Don't interpolate across a death/respawn teleport.
-        return prev && prev.hp > 0 && s.hp > 0 && !s.teleported ? interpolateShip(prev, s, alpha) : s;
+        return prev && prev.hp > 0 && s.hp > 0 && !s.teleported ? interpolateShip(prev, s, alpha, this.world.size) : s;
       }),
       asteroids: [...b.asteroids.values()].map((asteroid) => {
         const prev = a.asteroids.get(asteroid.id);
-        return prev && !asteroid.teleported ? interpolateAsteroid(prev, asteroid, alpha) : asteroid;
+        return prev && !asteroid.teleported ? interpolateAsteroid(prev, asteroid, alpha, this.world.size) : asteroid;
       }),
       upgradeDrops: [...b.upgradeDrops.values()],
       wormholes: [...b.wormholes.values()],
       shots: [...b.shots.values()].map((shot) => {
         const prev = a.shots.get(shot.id);
-        return prev && !shot.teleported ? { ...shot, pos: interpolatePosition(prev.pos, shot.pos, alpha) } : shot;
+        return prev && !shot.teleported ? { ...shot, pos: interpolatePosition(prev.pos, shot.pos, alpha, this.world.size) } : shot;
       }),
       missiles: [...b.missiles.values()].map((missile) => {
         const prev = a.missiles.get(missile.id);
-        return prev && !missile.teleported ? interpolateMissile(prev, missile, alpha) : missile;
+        return prev && !missile.teleported ? interpolateMissile(prev, missile, alpha, this.world.size) : missile;
       }),
       beams: alpha < 0.5 ? a.beams : b.beams,
     };
@@ -305,14 +304,13 @@ export class Renderer {
     }
     for (const asteroid of asteroids) this.drawAsteroid(asteroid, cam.x, cam.y);
     for (const drop of upgradeDrops) this.drawUpgradeDrop(drop, cam.x, cam.y);
-    for (const core of cores) drawCore(ctx, core, ships, cam.x, cam.y, time);
+    for (const core of cores) drawCore(ctx, core, ships, cam.x, cam.y, time, this.world.size);
     for (const s of ships) this.drawShip(s, cam.x, cam.y, s === me ? localAim : undefined);
     this.drawLights(me, bases, ships, localAim);
-    ctx.fillStyle = "#fff";
     for (const { pos } of shots) {
-      ctx.beginPath();
-      ctx.arc(wrapDelta(pos.x - cam.x, WORLD_WIDTH), wrapDelta(pos.y - cam.y, WORLD_HEIGHT), SHOT_RADIUS, 0, Math.PI * 2);
-      ctx.fill();
+      const x = wrapDelta(pos.x - cam.x, this.world.size);
+      const y = wrapDelta(pos.y - cam.y, this.world.size);
+      this.drawLamp(x, y, SHOT_RADIUS, 12, "#9dd8ff");
     }
     for (const missile of missiles) this.drawMissile(missile, cam.x, cam.y);
     for (const beam of beams) this.drawBeam(beam, cam.x, cam.y, now);
@@ -325,7 +323,7 @@ export class Renderer {
   private drawMissile(missile: MissileState, camX: number, camY: number): void {
     const { ctx } = this;
     ctx.save();
-    ctx.translate(wrapDelta(missile.pos.x - camX, WORLD_WIDTH), wrapDelta(missile.pos.y - camY, WORLD_HEIGHT));
+    ctx.translate(wrapDelta(missile.pos.x - camX, this.world.size), wrapDelta(missile.pos.y - camY, this.world.size));
     ctx.rotate(missile.angle);
     ctx.globalCompositeOperation = "lighter";
     const flame = ctx.createLinearGradient(-30, 0, -8, 0);
@@ -366,8 +364,8 @@ export class Renderer {
       const b = beam.points[i];
       const midX = (a.x + b.x) / 2;
       const midY = (a.y + b.y) / 2;
-      const offsetX = wrapDelta(midX - camX, WORLD_WIDTH) - midX;
-      const offsetY = wrapDelta(midY - camY, WORLD_HEIGHT) - midY;
+      const offsetX = wrapDelta(midX - camX, this.world.size) - midX;
+      const offsetY = wrapDelta(midY - camY, this.world.size) - midY;
       const hue = (now / 5 + i * 35) % 360;
       const glow = `hsl(${hue}, 100%, 60%)`;
       const gradient = ctx.createLinearGradient(a.x + offsetX, a.y + offsetY, b.x + offsetX, b.y + offsetY);
@@ -404,10 +402,10 @@ export class Renderer {
   }
 
   private drawHomeHint(me: ShipState, bases: BaseState[], now: number): void {
-    const home = TEAM_BASES.find((base) => base.team === me.team);
+    const home = this.world.bases.find((base) => base.team === me.team);
     if (!home) return;
-    const dx = wrapDelta(home.x - me.pos.x, WORLD_WIDTH);
-    const dy = wrapDelta(home.y - me.pos.y, WORLD_HEIGHT);
+    const dx = wrapDelta(home.x - me.pos.x, this.world.size);
+    const dy = wrapDelta(home.y - me.pos.y, this.world.size);
     const extent = Math.max(Math.abs(dx), Math.abs(dy));
     const half = VIEW_SIZE / 2;
     if (extent <= half) return;
@@ -471,9 +469,9 @@ export class Renderer {
         continue;
       }
       if (age < 0) continue; // not reached yet on the delayed timeline
-      const center = explosionCenter(e.pos, e.vx, e.vy, age);
-      const x = wrapDelta(center.x - camX, WORLD_WIDTH);
-      const y = wrapDelta(center.y - camY, WORLD_HEIGHT);
+      const center = explosionCenter(e.pos, e.vx, e.vy, age, this.world.size);
+      const x = wrapDelta(center.x - camX, this.world.size);
+      const y = wrapDelta(center.y - camY, this.world.size);
       const reach = VIEW_SIZE / 2 + EXPLOSION_REACH;
       if (Math.abs(x) > reach || Math.abs(y) > reach) continue;
       drawExplosion(this.ctx, e, age, x, y);
@@ -482,8 +480,8 @@ export class Renderer {
 
   private drawDebugLineToIao(iao: AsteroidState, camX: number, camY: number): void {
     const { ctx } = this;
-    const x = wrapDelta(iao.pos.x - camX, WORLD_WIDTH);
-    const y = wrapDelta(iao.pos.y - camY, WORLD_HEIGHT);
+    const x = wrapDelta(iao.pos.x - camX, this.world.size);
+    const y = wrapDelta(iao.pos.y - camY, this.world.size);
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(0, 0);
@@ -497,9 +495,9 @@ export class Renderer {
 
   private drawTeamBases(camX: number, camY: number, bases: BaseState[]): void {
     const { ctx } = this;
-    for (const base of TEAM_BASES) {
-      const x = wrapDelta(base.x - camX, WORLD_WIDTH);
-      const y = wrapDelta(base.y - camY, WORLD_HEIGHT);
+    for (const base of this.world.bases) {
+      const x = wrapDelta(base.x - camX, this.world.size);
+      const y = wrapDelta(base.y - camY, this.world.size);
       const color = TEAM_COLORS[base.team];
       const state = bases.find((entry) => entry.team === base.team);
       const image = stationLightsOn(state?.powered) ? stationImage : unlitStationImage;
@@ -522,11 +520,10 @@ export class Renderer {
           const pivot = SHIP_TURRETS["autocannon-front-top"];
           const pivotX = (pivot.x - (SHIP_VIEWBOX.x + SHIP_VIEWBOX.width / 2)) * SHIP_ART_UNIT;
           const pivotY = (pivot.y - (SHIP_VIEWBOX.y + SHIP_VIEWBOX.height / 2)) * SHIP_ART_UNIT;
-          for (let i = 0; i < 4; i++) {
-            const mountAngle = (i * Math.PI) / 2;
+          for (const [i, mount] of BASE_CANNON_MOUNTS.entries()) {
             ctx.save();
-            ctx.translate(x + Math.cos(mountAngle) * BASE_CANNON_MOUNT, y + Math.sin(mountAngle) * BASE_CANNON_MOUNT);
-            ctx.rotate(state.cannonAngles[i] ?? mountAngle);
+            ctx.translate(x + mount.x, y + mount.y);
+            ctx.rotate(state.cannonAngles[i] ?? mount.angle);
             ctx.scale(5, 5);
             ctx.drawImage(
               sprite,
@@ -575,9 +572,9 @@ export class Renderer {
     const half = VIEW_SIZE / 2;
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    for (const base of TEAM_BASES) {
-      const x = wrapDelta(base.x - me.pos.x, WORLD_WIDTH);
-      const y = wrapDelta(base.y - me.pos.y, WORLD_HEIGHT);
+    for (const base of this.world.bases) {
+      const x = wrapDelta(base.x - me.pos.x, this.world.size);
+      const y = wrapDelta(base.y - me.pos.y, this.world.size);
       if (Math.max(Math.abs(x), Math.abs(y)) > half + STATION_SIZE / 2 + 250) continue;
       const state = bases.find((entry) => entry.team === base.team);
       if (!stationLightsOn(state?.powered)) continue;
@@ -590,11 +587,10 @@ export class Renderer {
         this.drawLamp(Math.cos(angle) * radius, Math.sin(angle) * radius, 3.5, 23, color);
       }
       this.drawFlashlight(STATION_SIZE * 0.46, 0, 245, 44, 3.5);
-      for (let i = 0; i < 4; i++) {
-        const mountAngle = i * Math.PI / 2;
+      for (const [i, mount] of BASE_CANNON_MOUNTS.entries()) {
         ctx.save();
-        ctx.translate(Math.cos(mountAngle) * BASE_CANNON_MOUNT, Math.sin(mountAngle) * BASE_CANNON_MOUNT);
-        ctx.rotate(state?.cannonAngles[i] ?? mountAngle);
+        ctx.translate(mount.x, mount.y);
+        ctx.rotate(state?.cannonAngles[i] ?? mount.angle);
         this.drawFlashlight(CANNON_LIGHTS[0].x * SHIP_ART_UNIT * 5, CANNON_LIGHTS[0].y * SHIP_ART_UNIT * 5, 190, 34, 3);
         ctx.restore();
       }
@@ -603,8 +599,8 @@ export class Renderer {
 
     for (const ship of ships) {
       if (ship.hp <= 0) continue;
-      const x = wrapDelta(ship.pos.x - me.pos.x, WORLD_WIDTH);
-      const y = wrapDelta(ship.pos.y - me.pos.y, WORLD_HEIGHT);
+      const x = wrapDelta(ship.pos.x - me.pos.x, this.world.size);
+      const y = wrapDelta(ship.pos.y - me.pos.y, this.world.size);
       if (Math.max(Math.abs(x), Math.abs(y)) > half + 200) continue;
       const aim = ship === me ? localAim ?? ship.aimOffset : ship.aimOffset;
       const angles = this.turretAngles.get(ship.id);
@@ -673,8 +669,8 @@ export class Renderer {
     const top = camY - VIEW_SIZE / 2;
 
     // Stars are hashed by wrapped cell index so they tile seamlessly across the world edge.
-    const cols = WORLD_WIDTH / STAR_CELL;
-    const rows = WORLD_HEIGHT / STAR_CELL;
+    const cols = this.world.size / STAR_CELL;
+    const rows = this.world.size / STAR_CELL;
     for (let cx = Math.floor(left / STAR_CELL); cx * STAR_CELL < left + VIEW_SIZE; cx++) {
       for (let cy = Math.floor(top / STAR_CELL); cy * STAR_CELL < top + VIEW_SIZE; cy++) {
         const hx = wrap(cx, cols);
@@ -693,14 +689,14 @@ export class Renderer {
     // Grid; the world seam (where coordinates wrap) is highlighted.
     ctx.lineWidth = 1;
     for (let gx = Math.floor(left / GRID_STEP) * GRID_STEP; gx < left + VIEW_SIZE; gx += GRID_STEP) {
-      ctx.strokeStyle = wrap(gx, WORLD_WIDTH) === 0 ? "rgba(255,80,80,0.45)" : "rgba(80,120,200,0.10)";
+      ctx.strokeStyle = wrap(gx, this.world.size) === 0 ? "rgba(255,80,80,0.45)" : "rgba(80,120,200,0.10)";
       ctx.beginPath();
       ctx.moveTo(gx - camX, -VIEW_SIZE / 2);
       ctx.lineTo(gx - camX, VIEW_SIZE / 2);
       ctx.stroke();
     }
     for (let gy = Math.floor(top / GRID_STEP) * GRID_STEP; gy < top + VIEW_SIZE; gy += GRID_STEP) {
-      ctx.strokeStyle = wrap(gy, WORLD_HEIGHT) === 0 ? "rgba(255,80,80,0.45)" : "rgba(80,120,200,0.10)";
+      ctx.strokeStyle = wrap(gy, this.world.size) === 0 ? "rgba(255,80,80,0.45)" : "rgba(80,120,200,0.10)";
       ctx.beginPath();
       ctx.moveTo(-VIEW_SIZE / 2, gy - camY);
       ctx.lineTo(VIEW_SIZE / 2, gy - camY);
@@ -712,8 +708,8 @@ export class Renderer {
     if (s.hp <= 0) return; // destroyed; only the owner still receives it, for the camera position
     const { ctx } = this;
     // Position relative to the camera along the shortest wrapped path.
-    const x = wrapDelta(s.pos.x - camX, WORLD_WIDTH);
-    const y = wrapDelta(s.pos.y - camY, WORLD_HEIGHT);
+    const x = wrapDelta(s.pos.x - camX, this.world.size);
+    const y = wrapDelta(s.pos.y - camY, this.world.size);
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(s.angle);
@@ -799,8 +795,8 @@ export class Renderer {
 
   private drawAsteroid(asteroid: AsteroidState, camX: number, camY: number): void {
     const { ctx } = this;
-    const x = wrapDelta(asteroid.pos.x - camX, WORLD_WIDTH);
-    const y = wrapDelta(asteroid.pos.y - camY, WORLD_HEIGHT);
+    const x = wrapDelta(asteroid.pos.x - camX, this.world.size);
+    const y = wrapDelta(asteroid.pos.y - camY, this.world.size);
     if (asteroid.indomitable) {
       this.drawIaoCrab(asteroid, x, y);
       ctx.fillStyle = "#ffd166";
@@ -835,8 +831,8 @@ export class Renderer {
 
   private drawUpgradeDrop(drop: UpgradeDropState, camX: number, camY: number): void {
     const { ctx } = this;
-    const x = wrapDelta(drop.pos.x - camX, WORLD_WIDTH);
-    const y = wrapDelta(drop.pos.y - camY, WORLD_HEIGHT);
+    const x = wrapDelta(drop.pos.x - camX, this.world.size);
+    const y = wrapDelta(drop.pos.y - camY, this.world.size);
     const allAttributes = drop.kind === "allAttributes";
     const highestAttribute = drop.kind === "highestAttribute";
     const armor = drop.kind === "armor";
@@ -892,8 +888,8 @@ export class Renderer {
 
   private drawWormhole(wormhole: WormholeState, camX: number, camY: number): void {
     const { ctx } = this;
-    const x = wrapDelta(wormhole.pos.x - camX, WORLD_WIDTH);
-    const y = wrapDelta(wormhole.pos.y - camY, WORLD_HEIGHT);
+    const x = wrapDelta(wormhole.pos.x - camX, this.world.size);
+    const y = wrapDelta(wormhole.pos.y - camY, this.world.size);
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(wormhole.angle);

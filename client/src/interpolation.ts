@@ -1,5 +1,4 @@
 import {
-  WORLD_HEIGHT,
   WORLD_WIDTH,
   wrap,
   wrapDelta,
@@ -14,17 +13,17 @@ function lerpAngle(a: number, b: number, t: number): number {
   return a + d * t;
 }
 
-export function interpolatePosition(a: Vec2, b: Vec2, t: number): Vec2 {
+export function interpolatePosition(a: Vec2, b: Vec2, t: number, size = WORLD_WIDTH): Vec2 {
   return {
-    x: wrap(a.x + wrapDelta(b.x - a.x, WORLD_WIDTH) * t, WORLD_WIDTH),
-    y: wrap(a.y + wrapDelta(b.y - a.y, WORLD_HEIGHT) * t, WORLD_HEIGHT),
+    x: wrap(a.x + wrapDelta(b.x - a.x, size) * t, size),
+    y: wrap(a.y + wrapDelta(b.y - a.y, size) * t, size),
   };
 }
 
-export function interpolateShip(a: ShipState, b: ShipState, t: number): ShipState {
+export function interpolateShip(a: ShipState, b: ShipState, t: number, size = WORLD_WIDTH): ShipState {
   return {
     ...b,
-    pos: interpolatePosition(a.pos, b.pos, t),
+    pos: interpolatePosition(a.pos, b.pos, t, size),
     velocity: {
       x: a.velocity.x + (b.velocity.x - a.velocity.x) * t,
       y: a.velocity.y + (b.velocity.y - a.velocity.y) * t,
@@ -35,14 +34,14 @@ export function interpolateShip(a: ShipState, b: ShipState, t: number): ShipStat
   };
 }
 
-export function interpolateAsteroid(a: AsteroidState, b: AsteroidState, t: number): AsteroidState {
+export function interpolateAsteroid(a: AsteroidState, b: AsteroidState, t: number, size = WORLD_WIDTH): AsteroidState {
   return {
     ...b,
-    pos: interpolatePosition(a.pos, b.pos, t),
+    pos: interpolatePosition(a.pos, b.pos, t, size),
     angle: lerpAngle(a.angle, b.angle, t),
   };
 }
 
-export function interpolateMissile(a: MissileState, b: MissileState, t: number): MissileState {
-  return { ...b, pos: interpolatePosition(a.pos, b.pos, t), angle: lerpAngle(a.angle, b.angle, t) };
+export function interpolateMissile(a: MissileState, b: MissileState, t: number, size = WORLD_WIDTH): MissileState {
+  return { ...b, pos: interpolatePosition(a.pos, b.pos, t, size), angle: lerpAngle(a.angle, b.angle, t) };
 }

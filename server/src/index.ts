@@ -6,11 +6,14 @@ import { WebSocketServer, type WebSocket } from "ws";
 import {
   SERVER_PORT,
   TICK_RATE,
+  WORLDS,
   isCannonMode,
+  isGameSize,
   isTeamColor,
   isUpgradeAttribute,
   isWeaponType,
   type ClientMessage,
+  type GameSize,
   type InputState,
   type ServerMessage,
 } from "@star-defender/shared";
@@ -18,9 +21,15 @@ import { Game } from "./game";
 import { createRequestListener } from "./http";
 
 const port = Number(process.env.PORT ?? SERVER_PORT);
-const game = new Game();
-/** Sockets of players that have joined (sent a valid `join`), keyed by ship id. */
-const players = new Map<string, WebSocket>();
+function createLobby(size: GameSize) {
+  return { game: new Game(size), players: new Map<string, WebSocket>() };
+}
+const lobbies = {
+  small: createLobby("small"),
+  medium: createLobby("medium"),
+  large: createLobby("large"),
+};
+const sizes = Object.keys(lobbies).filter(isGameSize);
 
 // HTTP (status page, invites, built client) and WebSocket share one port.
 const httpServer = http.createServer();
@@ -30,7 +39,10 @@ httpServer.on(
   createRequestListener({
     port,
     clientDist: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../client/dist"),
-    stats: () => ({ players: players.size, connections: wss.clients.size }),
+    stats: () => ({
+      players: sizes.reduce((total, size) => total + lobbies[size].players.size, 0),
+      connections: wss.clients.size,
+    }),
     publicUrl: process.env.PUBLIC_URL,
   }),
 );
@@ -40,8 +52,12 @@ function send(ws: WebSocket, msg: ServerMessage): void {
   ws.send(JSON.stringify(msg));
 }
 
-function broadcastTeams(): void {
-  const msg = JSON.stringify({ type: "teams", counts: game.teamCounts() } satisfies ServerMessage);
+function teamsMessage(size: GameSize): ServerMessage {
+  return { type: "teams", size, counts: lobbies[size].game.teamCounts() };
+}
+
+function broadcastTeams(size: GameSize): void {
+  const msg = JSON.stringify(teamsMessage(size));
   for (const ws of wss.clients) {
     if (ws.readyState === ws.OPEN) ws.send(msg);
   }
@@ -54,8 +70,8 @@ function parseMessage(data: unknown): ClientMessage | undefined {
   } catch {
     return undefined;
   }
-  if (msg?.type === "join" && typeof msg.name === "string" && isTeamColor(msg.team)) {
-    return { type: "join", name: msg.name, team: msg.team };
+  if (msg?.type === "join" && typeof msg.name === "string" && isTeamColor(msg.team) && isGameSize(msg.size)) {
+    return { type: "join", name: msg.name, team: msg.team, size: msg.size };
   }
   if (msg?.type === "upgrade" && isUpgradeAttribute(msg.attribute)) {
     return { type: "upgrade", attribute: msg.attribute };
@@ -103,20 +119,31 @@ function parseMessage(data: unknown): ClientMessage | undefined {
 
 wss.on("connection", (ws) => {
   const id = randomUUID();
-  send(ws, { type: "teams", counts: game.teamCounts() });
+  let joinedSize: GameSize | undefined;
+  for (const size of sizes) send(ws, teamsMessage(size));
 
   ws.on("message", (data) => {
     const msg = parseMessage(data);
     if (!msg) return;
     if (msg.type === "join") {
-      if (players.has(id)) return;
+      if (joinedSize) return;
+      if (!WORLDS[msg.size].bases.some((base) => base.team === msg.team)) {
+        send(ws, { type: "join-rejected", reason: "team-unavailable" });
+        return;
+      }
+      const { game, players } = lobbies[msg.size];
       const name = msg.name.trim().slice(0, 16) || "Pilot";
       game.addShip(id, name, {}, msg.team);
+      joinedSize = msg.size;
       players.set(id, ws);
-      send(ws, { type: "welcome", id });
-      broadcastTeams();
-      console.log(`${name} (${id}) joined; ${game.playerCount} online`);
-    } else if (msg.type === "upgrade" && players.has(id)) {
+      send(ws, { type: "welcome", id, size: joinedSize });
+      broadcastTeams(joinedSize);
+      console.log(`${name} (${id}) joined ${joinedSize}; ${game.playerCount} online`);
+      return;
+    }
+    if (!joinedSize) return;
+    const { game } = lobbies[joinedSize];
+    if (msg.type === "upgrade") {
       const reason = game.upgrade(id, msg.attribute);
       send(
         ws,
@@ -124,7 +151,7 @@ wss.on("connection", (ws) => {
           ? { type: "upgrade-result", attribute: msg.attribute, success: false, reason }
           : { type: "upgrade-result", attribute: msg.attribute, success: true },
       );
-    } else if (msg.type === "refund" && players.has(id)) {
+    } else if (msg.type === "refund") {
       const reason = game.refund(id, msg.attribute);
       send(
         ws,
@@ -132,7 +159,7 @@ wss.on("connection", (ws) => {
           ? { type: "refund-result", attribute: msg.attribute, success: false, reason }
           : { type: "refund-result", attribute: msg.attribute, success: true },
       );
-    } else if (msg.type === "upgrade-all" && players.has(id)) {
+    } else if (msg.type === "upgrade-all") {
       const reason = game.upgradeAll(id, msg.attribute);
       send(
         ws,
@@ -140,7 +167,7 @@ wss.on("connection", (ws) => {
           ? { type: "upgrade-result", attribute: msg.attribute, success: false, reason }
           : { type: "upgrade-result", attribute: msg.attribute, success: true },
       );
-    } else if (msg.type === "refund-all" && players.has(id)) {
+    } else if (msg.type === "refund-all") {
       const reason = game.refundAll(id, msg.attribute);
       send(
         ws,
@@ -148,13 +175,13 @@ wss.on("connection", (ws) => {
           ? { type: "refund-result", attribute: msg.attribute, success: false, reason }
           : { type: "refund-result", attribute: msg.attribute, success: true },
       );
-    } else if (msg.type === "weapon" && players.has(id)) {
+    } else if (msg.type === "weapon") {
       game.selectWeapon(id, msg.weapon);
-    } else if (msg.type === "core-interact" && players.has(id)) {
+    } else if (msg.type === "core-interact") {
       game.interactCore(id);
-    } else if (msg.type === "cannon-mode" && players.has(id)) {
+    } else if (msg.type === "cannon-mode") {
       game.selectCannonMode(id, msg.mode);
-    } else if (msg.type === "input" && players.has(id)) {
+    } else if (msg.type === "input") {
       const { thrust, turn, fire, boost, aimOffset, steer } = msg;
       const input: InputState = { thrust, turn, fire, boost, aimOffset, steer };
       game.setInput(id, input);
@@ -162,11 +189,12 @@ wss.on("connection", (ws) => {
   });
 
   ws.on("close", () => {
-    if (players.delete(id)) {
-      game.removeShip(id);
-      broadcastTeams();
-      console.log(`${id} left; ${game.playerCount} online`);
-    }
+    if (!joinedSize) return;
+    const { game, players } = lobbies[joinedSize];
+    players.delete(id);
+    game.removeShip(id);
+    broadcastTeams(joinedSize);
+    console.log(`${id} left ${joinedSize}; ${game.playerCount} online`);
   });
 });
 
@@ -175,6 +203,14 @@ setInterval(() => {
   const now = performance.now();
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
+  for (const size of sizes) {
+    const { game, players } = lobbies[size];
+    if (players.size === 0) continue;
+    updateLobby(game, players, dt, now);
+  }
+}, 1000 / TICK_RATE);
+
+function updateLobby(game: Game, players: Map<string, WebSocket>, dt: number, now: number): void {
   game.step(dt);
   for (const [id, ws] of players) {
     if (ws.readyState !== ws.OPEN) continue;
@@ -200,7 +236,7 @@ setInterval(() => {
       player,
     });
   }
-}, 1000 / TICK_RATE);
+}
 
 console.log(`Star Defender server listening on all network interfaces, port ${port}`);
 console.log(`Status page: http://localhost:${port}/`);
