@@ -17,6 +17,16 @@ let ws: WebSocket | undefined;
 let myId: string | undefined;
 let lastSent: InputState | undefined;
 
+/**
+ * host:port of the game server: `?server=host:port` from an invite link, else the dev
+ * default (same machine, server port), else the origin this client was served from.
+ */
+function serverAddress(): string {
+  const param = new URLSearchParams(location.search).get("server");
+  if (param) return param;
+  return import.meta.env.DEV ? `${location.hostname}:${SERVER_PORT}` : location.host;
+}
+
 const keys = new Set<string>();
 
 function currentInput(): InputState {
@@ -77,7 +87,7 @@ form.addEventListener("submit", (e) => {
   if (ws) return;
   statusEl.textContent = "Connecting...";
   const scheme = location.protocol === "https:" ? "wss" : "ws";
-  const socket = new WebSocket(`${scheme}://${location.hostname}:${SERVER_PORT}`);
+  const socket = new WebSocket(`${scheme}://${serverAddress()}`);
   ws = socket;
   socket.addEventListener("open", () => {
     const join: ClientMessage = { type: "join", name: nameInput.value };

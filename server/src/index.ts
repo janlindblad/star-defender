@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
   SERVER_PORT,
@@ -8,12 +11,26 @@ import {
   type ServerMessage,
 } from "@star-defender/shared";
 import { Game } from "./game";
+import { createRequestListener } from "./http";
 
 const port = Number(process.env.PORT ?? SERVER_PORT);
-const wss = new WebSocketServer({ port, maxPayload: 1024 });
 const game = new Game();
 /** Sockets of players that have joined (sent a valid `join`), keyed by ship id. */
 const players = new Map<string, WebSocket>();
+
+// HTTP (status page, invites, built client) and WebSocket share one port.
+const httpServer = http.createServer();
+const wss = new WebSocketServer({ server: httpServer, maxPayload: 1024 });
+httpServer.on(
+  "request",
+  createRequestListener({
+    port,
+    clientDist: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../client/dist"),
+    stats: () => ({ players: players.size, connections: wss.clients.size }),
+    publicUrl: process.env.PUBLIC_URL,
+  }),
+);
+httpServer.listen(port);
 
 function send(ws: WebSocket, msg: ServerMessage): void {
   ws.send(JSON.stringify(msg));
@@ -79,4 +96,4 @@ setInterval(() => {
   }
 }, 1000 / TICK_RATE);
 
-console.log(`Star Defender server listening on ws://localhost:${port}`);
+console.log(`Star Defender server listening on port ${port} - status and invites: http://localhost:${port}/`);
