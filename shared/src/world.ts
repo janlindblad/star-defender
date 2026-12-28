@@ -1,9 +1,8 @@
 export const WORLD_WIDTH = 4096;
 export const WORLD_HEIGHT = 4096;
 
-/** Logical size of a player's viewport in world units. */
-export const VIEW_WIDTH = 1280;
-export const VIEW_HEIGHT = 720;
+/** Side length of a player's square viewport in world units (same visibility in every direction). */
+export const VIEW_SIZE = 900;
 
 export const TICK_RATE = 30;
 

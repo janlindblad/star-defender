@@ -1,8 +1,7 @@
 import {
   MAX_HP,
   TEAM_COLORS,
-  VIEW_HEIGHT,
-  VIEW_WIDTH,
+  VIEW_SIZE,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   wrap,
@@ -106,14 +105,14 @@ export class Renderer {
     const me = ships.find((s) => s.id === myId);
     if (!me) return;
 
-    // Fit the fixed logical viewport into the window, centered on the player's ship.
-    const scale = Math.min(cssW / VIEW_WIDTH, cssH / VIEW_HEIGHT) * dpr;
+    // Fit the square logical viewport into the window, centered on the player's ship.
+    const scale = (Math.min(cssW, cssH) / VIEW_SIZE) * dpr;
     ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
     ctx.beginPath();
-    ctx.rect(-VIEW_WIDTH / 2, -VIEW_HEIGHT / 2, VIEW_WIDTH, VIEW_HEIGHT);
+    ctx.rect(-VIEW_SIZE / 2, -VIEW_SIZE / 2, VIEW_SIZE, VIEW_SIZE);
     ctx.clip();
     ctx.fillStyle = "#050914";
-    ctx.fillRect(-VIEW_WIDTH / 2, -VIEW_HEIGHT / 2, VIEW_WIDTH, VIEW_HEIGHT);
+    ctx.fillRect(-VIEW_SIZE / 2, -VIEW_SIZE / 2, VIEW_SIZE, VIEW_SIZE);
 
     const cam = me.pos;
     this.drawBackground(cam.x, cam.y);
@@ -123,14 +122,14 @@ export class Renderer {
 
   private drawBackground(camX: number, camY: number): void {
     const { ctx } = this;
-    const left = camX - VIEW_WIDTH / 2;
-    const top = camY - VIEW_HEIGHT / 2;
+    const left = camX - VIEW_SIZE / 2;
+    const top = camY - VIEW_SIZE / 2;
 
     // Stars are hashed by wrapped cell index so they tile seamlessly across the world edge.
     const cols = WORLD_WIDTH / STAR_CELL;
     const rows = WORLD_HEIGHT / STAR_CELL;
-    for (let cx = Math.floor(left / STAR_CELL); cx * STAR_CELL < left + VIEW_WIDTH; cx++) {
-      for (let cy = Math.floor(top / STAR_CELL); cy * STAR_CELL < top + VIEW_HEIGHT; cy++) {
+    for (let cx = Math.floor(left / STAR_CELL); cx * STAR_CELL < left + VIEW_SIZE; cx++) {
+      for (let cy = Math.floor(top / STAR_CELL); cy * STAR_CELL < top + VIEW_SIZE; cy++) {
         const hx = wrap(cx, cols);
         const hy = wrap(cy, rows);
         for (let k = 0; k < 2; k++) {
@@ -146,18 +145,18 @@ export class Renderer {
 
     // Grid; the world seam (where coordinates wrap) is highlighted.
     ctx.lineWidth = 1;
-    for (let gx = Math.floor(left / GRID_STEP) * GRID_STEP; gx < left + VIEW_WIDTH; gx += GRID_STEP) {
+    for (let gx = Math.floor(left / GRID_STEP) * GRID_STEP; gx < left + VIEW_SIZE; gx += GRID_STEP) {
       ctx.strokeStyle = wrap(gx, WORLD_WIDTH) === 0 ? "rgba(255,80,80,0.5)" : "rgba(80,120,200,0.15)";
       ctx.beginPath();
-      ctx.moveTo(gx - camX, -VIEW_HEIGHT / 2);
-      ctx.lineTo(gx - camX, VIEW_HEIGHT / 2);
+      ctx.moveTo(gx - camX, -VIEW_SIZE / 2);
+      ctx.lineTo(gx - camX, VIEW_SIZE / 2);
       ctx.stroke();
     }
-    for (let gy = Math.floor(top / GRID_STEP) * GRID_STEP; gy < top + VIEW_HEIGHT; gy += GRID_STEP) {
+    for (let gy = Math.floor(top / GRID_STEP) * GRID_STEP; gy < top + VIEW_SIZE; gy += GRID_STEP) {
       ctx.strokeStyle = wrap(gy, WORLD_HEIGHT) === 0 ? "rgba(255,80,80,0.5)" : "rgba(80,120,200,0.15)";
       ctx.beginPath();
-      ctx.moveTo(-VIEW_WIDTH / 2, gy - camY);
-      ctx.lineTo(VIEW_WIDTH / 2, gy - camY);
+      ctx.moveTo(-VIEW_SIZE / 2, gy - camY);
+      ctx.lineTo(VIEW_SIZE / 2, gy - camY);
       ctx.stroke();
     }
   }
@@ -202,9 +201,9 @@ export class Renderer {
     ctx.fillStyle = "rgba(255,255,255,0.8)";
     ctx.font = "14px ui-monospace, monospace";
     ctx.textAlign = "left";
-    ctx.fillText(`x ${Math.round(me.pos.x)}  y ${Math.round(me.pos.y)}`, -VIEW_WIDTH / 2 + 12, -VIEW_HEIGHT / 2 + 22);
-    ctx.fillText(`ships in view ${this.playerCount}`, -VIEW_WIDTH / 2 + 12, -VIEW_HEIGHT / 2 + 42);
-    ctx.fillText(`hp ${me.hp}`, -VIEW_WIDTH / 2 + 12, -VIEW_HEIGHT / 2 + 62);
+    ctx.fillText(`x ${Math.round(me.pos.x)}  y ${Math.round(me.pos.y)}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 22);
+    ctx.fillText(`ships in view ${this.playerCount}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 42);
+    ctx.fillText(`hp ${me.hp}`, -VIEW_SIZE / 2 + 12, -VIEW_SIZE / 2 + 62);
 
     if (me.hp <= 0) {
       ctx.textAlign = "center";

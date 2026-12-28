@@ -1,8 +1,7 @@
 import {
   MAX_HP,
   DEFAULT_TEAM,
-  VIEW_HEIGHT,
-  VIEW_WIDTH,
+  VIEW_SIZE,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   wrap,
@@ -218,15 +217,14 @@ export class Game {
   snapshotFor(viewerId: string): ShipState[] {
     const viewer = this.ships.get(viewerId);
     if (!viewer) return [];
-    const halfW = VIEW_WIDTH / 2 + INTEREST_MARGIN;
-    const halfH = VIEW_HEIGHT / 2 + INTEREST_MARGIN;
+    const half = VIEW_SIZE / 2 + INTEREST_MARGIN;
     const result: ShipState[] = [];
     for (const s of this.ships.values()) {
       if (
         s === viewer ||
         (s.hp > 0 &&
-          Math.abs(wrapDelta(s.x - viewer.x, WORLD_WIDTH)) <= halfW &&
-          Math.abs(wrapDelta(s.y - viewer.y, WORLD_HEIGHT)) <= halfH)
+          Math.abs(wrapDelta(s.x - viewer.x, WORLD_WIDTH)) <= half &&
+          Math.abs(wrapDelta(s.y - viewer.y, WORLD_HEIGHT)) <= half)
       ) {
         result.push({
           id: s.id,
