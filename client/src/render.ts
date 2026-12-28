@@ -24,6 +24,7 @@ import {
   type ShipState,
   type ShotState,
   type UpgradeDropState,
+  type WormholeState,
 } from "@star-defender/shared";
 
 import { drawExplosion } from "./explosion";
@@ -67,6 +68,7 @@ interface Snapshot {
   ships: Map<string, ShipState>;
   asteroids: Map<string, AsteroidState>;
   upgradeDrops: Map<string, UpgradeDropState>;
+  wormholes: Map<string, WormholeState>;
   shots: Map<string, ShotState>;
   missiles: Map<string, MissileState>;
   beams: BeamState[];
@@ -127,6 +129,7 @@ export class Renderer {
     beams: BeamState[] = [],
     bases: BaseState[] = [],
     cores: EnergyCoreState[] = [],
+    wormholes: WormholeState[] = [],
   ): void {
     const time = this.timeline.stamp(serverTime, arrival);
     this.snapshots.push({
@@ -136,6 +139,7 @@ export class Renderer {
       ships: new Map(ships.map((s) => [s.id, s])),
       asteroids: new Map(asteroids.map((asteroid) => [asteroid.id, asteroid])),
       upgradeDrops: new Map(upgradeDrops.map((drop) => [drop.id, drop])),
+      wormholes: new Map(wormholes.map((wormhole) => [wormhole.id, wormhole])),
       shots: new Map(shots.map((shot) => [shot.id, shot])),
       missiles: new Map(missiles.map((missile) => [missile.id, missile])),
       beams,
@@ -185,6 +189,7 @@ export class Renderer {
     ships: ShipState[];
     asteroids: AsteroidState[];
     upgradeDrops: UpgradeDropState[];
+    wormholes: WormholeState[];
     shots: ShotState[];
     missiles: MissileState[];
     beams: BeamState[];
@@ -192,7 +197,18 @@ export class Renderer {
   } {
     const snaps = this.snapshots;
     if (snaps.length === 0) {
-      return { bases: [], cores: [], ships: [], asteroids: [], upgradeDrops: [], shots: [], missiles: [], beams: [], time: 0 };
+      return {
+        bases: [],
+        cores: [],
+        ships: [],
+        asteroids: [],
+        upgradeDrops: [],
+        wormholes: [],
+        shots: [],
+        missiles: [],
+        beams: [],
+        time: 0,
+      };
     }
     const t = this.timeline.renderTime(now);
     let i = snaps.length - 1;
@@ -206,6 +222,7 @@ export class Renderer {
         ships: [...a.ships.values()],
         asteroids: [...a.asteroids.values()],
         upgradeDrops: [...a.upgradeDrops.values()],
+        wormholes: [...a.wormholes.values()],
         shots: [...a.shots.values()],
         missiles: [...a.missiles.values()],
         beams: a.beams,
@@ -220,20 +237,21 @@ export class Renderer {
       ships: [...b.ships.values()].map((s) => {
         const prev = a.ships.get(s.id);
         // Don't interpolate across a death/respawn teleport.
-        return prev && prev.hp > 0 && s.hp > 0 ? interpolateShip(prev, s, alpha, this.world.size) : s;
+        return prev && prev.hp > 0 && s.hp > 0 && !s.teleported ? interpolateShip(prev, s, alpha, this.world.size) : s;
       }),
       asteroids: [...b.asteroids.values()].map((asteroid) => {
         const prev = a.asteroids.get(asteroid.id);
-        return prev ? interpolateAsteroid(prev, asteroid, alpha, this.world.size) : asteroid;
+        return prev && !asteroid.teleported ? interpolateAsteroid(prev, asteroid, alpha, this.world.size) : asteroid;
       }),
       upgradeDrops: [...b.upgradeDrops.values()],
+      wormholes: [...b.wormholes.values()],
       shots: [...b.shots.values()].map((shot) => {
         const prev = a.shots.get(shot.id);
-        return prev ? { ...shot, pos: interpolatePosition(prev.pos, shot.pos, alpha, this.world.size) } : shot;
+        return prev && !shot.teleported ? { ...shot, pos: interpolatePosition(prev.pos, shot.pos, alpha, this.world.size) } : shot;
       }),
       missiles: [...b.missiles.values()].map((missile) => {
         const prev = a.missiles.get(missile.id);
-        return prev ? interpolateMissile(prev, missile, alpha, this.world.size) : missile;
+        return prev && !missile.teleported ? interpolateMissile(prev, missile, alpha, this.world.size) : missile;
       }),
       beams: alpha < 0.5 ? a.beams : b.beams,
     };
@@ -264,7 +282,7 @@ export class Renderer {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    const { bases, cores, ships, asteroids, upgradeDrops, shots, missiles, beams, time } = this.sample(now);
+    const { bases, cores, ships, asteroids, upgradeDrops, wormholes, shots, missiles, beams, time } = this.sample(now);
     const me = ships.find((s) => s.id === myId);
     if (!me) return;
     // Fit the square logical viewport into the window, centered on the player's ship.
@@ -279,6 +297,7 @@ export class Renderer {
     const cam = me.pos;
     this.drawBackground(cam.x, cam.y);
     this.drawTeamBases(cam.x, cam.y, bases);
+    for (const wormhole of wormholes) this.drawWormhole(wormhole, cam.x, cam.y);
     if (this.debug) {
       const iao = asteroids.find((asteroid) => asteroid.indomitable);
       if (iao) this.drawDebugLineToIao(iao, cam.x, cam.y);
@@ -814,10 +833,19 @@ export class Renderer {
     const { ctx } = this;
     const x = wrapDelta(drop.pos.x - camX, this.world.size);
     const y = wrapDelta(drop.pos.y - camY, this.world.size);
+    const allAttributes = drop.kind === "allAttributes";
+    const highestAttribute = drop.kind === "highestAttribute";
+    const armor = drop.kind === "armor";
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(drop.angle);
-    ctx.shadowColor = "rgba(91, 255, 190, 0.8)";
+    ctx.shadowColor = allAttributes
+      ? "rgba(198, 129, 255, 0.85)"
+      : highestAttribute
+        ? "rgba(255, 211, 91, 0.85)"
+        : armor
+          ? "rgba(255, 188, 91, 0.85)"
+          : "rgba(91, 255, 190, 0.8)";
     ctx.shadowBlur = 12;
     ctx.beginPath();
     ctx.moveTo(0, -drop.radius);
@@ -825,19 +853,68 @@ export class Renderer {
     ctx.lineTo(0, drop.radius);
     ctx.lineTo(-drop.radius, 0);
     ctx.closePath();
-    ctx.fillStyle = "#174f49";
-    ctx.strokeStyle = "#5bffbe";
+    ctx.fillStyle = allAttributes ? "#46265f" : highestAttribute ? "#594719" : armor ? "#5c3517" : "#174f49";
+    ctx.strokeStyle = allAttributes ? "#d19aff" : highestAttribute ? "#ffd35b" : armor ? "#ffbc5b" : "#5bffbe";
     ctx.lineWidth = 3;
     ctx.fill();
     ctx.stroke();
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = "#d9fff0";
+    ctx.strokeStyle = allAttributes ? "#f5e5ff" : highestAttribute ? "#fff0bb" : armor ? "#fff0d6" : "#d9fff0";
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(-drop.radius * 0.45, 0);
-    ctx.lineTo(drop.radius * 0.45, 0);
-    ctx.moveTo(0, -drop.radius * 0.45);
-    ctx.lineTo(0, drop.radius * 0.45);
+    if (armor) {
+      ctx.moveTo(-drop.radius * 0.32, -drop.radius * 0.32);
+      ctx.lineTo(drop.radius * 0.32, -drop.radius * 0.32);
+      ctx.lineTo(drop.radius * 0.27, drop.radius * 0.12);
+      ctx.lineTo(0, drop.radius * 0.36);
+      ctx.lineTo(-drop.radius * 0.27, drop.radius * 0.12);
+      ctx.closePath();
+    } else {
+      ctx.moveTo(-drop.radius * 0.45, 0);
+      ctx.lineTo(drop.radius * 0.45, 0);
+      ctx.moveTo(0, -drop.radius * 0.45);
+      ctx.lineTo(0, drop.radius * 0.45);
+    }
+    ctx.stroke();
+    if (allAttributes || highestAttribute || armor) {
+      ctx.fillStyle = "#fff";
+      ctx.font = armor ? "bold 7px system-ui, sans-serif" : "bold 9px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(allAttributes || armor ? "+10" : "+5", 0, 0);
+    }
+    ctx.restore();
+  }
+
+  private drawWormhole(wormhole: WormholeState, camX: number, camY: number): void {
+    const { ctx } = this;
+    const x = wrapDelta(wormhole.pos.x - camX, this.world.size);
+    const y = wrapDelta(wormhole.pos.y - camY, this.world.size);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(wormhole.angle);
+    ctx.shadowColor = "rgba(120, 110, 255, 0.9)";
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = "rgba(12, 8, 35, 0.92)";
+    ctx.strokeStyle = "#8c82ff";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, wormhole.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "#d5a5ff";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i <= 48; i++) {
+      const progress = i / 48;
+      const angle = progress * Math.PI * 4;
+      const radius = wormhole.radius * 0.82 * (1 - progress);
+      const px = Math.cos(angle) * radius;
+      const py = Math.sin(angle) * radius;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
     ctx.stroke();
     ctx.restore();
   }

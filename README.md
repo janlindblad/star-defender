@@ -68,11 +68,12 @@ before launching. Each size is a separate multiplayer lobby, with bases evenly s
 Players join and respawn in separate,
 unoccupied spots inside their own base. If all spawn spots are blocked, they wait for one to open.
 Inside your own base, press **B** or use the **Upgrade** button to spend your six starting skillpoints.
-Players start at rank 10 in the standard attributes (including five free ranks). Hull, engine thrust, handling, top speed, shot fire rate, and
-shot damage each increase by 20% of their base value per point, with no rank limit. The same applies to boost duration,
-the extra top speed while boosting, and the recharge rate. Base values have been
-reduced by 50%.
+Players start at rank 10 in standard attributes (including five free ranks). Hull, engine thrust, handling, top speed,
+shot fire rate, shot damage, boost duration, boost speed, and boost recharge each increase by 20% of their base value per point, with no rank limit.
+Laser intensity, laser range, and cannon pattern start at rank 0; laser range caps at rank 5, and cannon pattern upgrades unlock modes.
+Base values have been reduced by 50%.
 Use **Refund 1 point** to remove one rank from an attribute and return that skillpoint while in the base.
+Each attribute also has **Spend all** to put all available skillpoints into it, and **Refund all** to return all its ranks.
 Every ship carries all three weapons, but only one can fire at a time. Press **1**, **2** or **3** (or tap a weapon slot)
 to switch in the base or in flight. Switching takes 0.35 s and blocks firing until it completes. The target slot is
 highlighted in amber while switching, then turns green when active.
@@ -97,9 +98,15 @@ When your base is off-screen, the edge arrow points back to it along the shortes
 shows **Base under attack** after hostile hits to the base. Your viewport edges flash red when you're hit, even if armor
 blocks the damage. Use **Mute sound** in **Ship info** to silence combat effects.
 Destroying an ordinary asteroid with a shot awards one asteroid point to the shooter; splitting one does not.
-An asteroid has a 20% chance to produce a drop when destroyed. In 5% of those cases, another IAO appears immediately
-at the destroyed asteroid; otherwise, it leaves a rotating upgrade pickup. Collecting a pickup lowers one random
-stat rank by 1 and raises a different rank by 2. Pickups cannot unlock cannon patterns or raise laser range above its cap.
+An asteroid has a 20% chance to produce a special effect when destroyed. Of those effects, 5% create another IAO
+immediately at the destroyed asteroid, 20% are all-attribute boosts, 20% permanently add 5 ranks to a random
+highest-ranked eligible attribute, 20% directly create a wormhole endpoint, 20% create armor pickups, and the
+remaining 15% create rotating upgrade pickups. Armor pickups restore 10 armor; any amount exceeding the current
+maximum instead increases that maximum. A normal pickup lowers one random attribute rank by 1 and raises a different
+rank by 2. An all-attribute pickup grants +10 temporary ranks for 10 seconds, respecting rank caps and temporarily
+unlocking cannon patterns; collecting another while active refreshes the timer without stacking the bonus.
+Wormholes created by asteroid destruction teleport ships, asteroids, shots, and missiles to a different endpoint while
+preserving motion. An object cannot teleport again from its arrival wormhole until it has fully left that endpoint.
 Only teammates can pass through an active base shield. It has 1,500 HP and regenerates from 3 to 30 HP per second,
 faster at higher health; once destroyed it does not return. Behind it the station has 600 armor HP and a damage
 threshold of 10, which falls by 10% per penetrating hit like ship armor. Enemies can enter the former shield area once
@@ -143,9 +150,10 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   two fragments
   90° apart until they are too small to split again. Once the last piece is destroyed, the original
   asteroid respawns at a clear point in a fixed pattern away from all team bases.
-- Ships spawn with 30 armor HP and a damage threshold of 5. Hits at or below the threshold do no damage;
+- Ships spawn with 30 armor HP and a damage threshold of 5. Armor pickups may increase the maximum; respawns refill
+  armor to that increased maximum. Hits at or below the threshold do no damage;
   larger hits lose the threshold amount and damage armor first. Each penetrating hit lowers the threshold
-  by 10%. Once armor is depleted, remaining and future damage hits the hull. Armor and its threshold reset on respawn.
+  by 10%. Once armor is depleted, remaining and future damage hits the hull. The damage threshold resets on respawn.
 - Add `?debug` to the client URL to show the timing diagnostics and a line from your ship to the IAO.
 - The client ([`client/src/render.ts`](./client/src/render.ts)) shows a fixed square 900×900 viewport centered on the
   player's own ship, renders nearby asteroids, and interpolates between server snapshots. Shared constants and wrap math

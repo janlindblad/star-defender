@@ -16,6 +16,7 @@ import {
   THROTTLE_START,
   TEAM_BASES,
   TEAM_BASE_RADIUS,
+  UPGRADE_MAX_RANKS,
   VIEW_SIZE,
   WEAPON_SWITCH_DELAY,
   WORLD_HEIGHT,
@@ -683,6 +684,7 @@ test("players start at rank ten and spend skillpoints on uncapped upgrades in th
     hits: 0,
     missiles: 10,
     boostCharge: 1,
+    allAttributesBoostRemaining: 0,
   });
   const ship = game["ships"].get("pilot")!;
   assert.equal(ship.maxHp, 75);
@@ -729,7 +731,9 @@ test("players cannot use the upgrade menu outside their own base", () => {
 
   assert.equal(game.progressionFor("pilot")?.inBase, false);
   assert.equal(game.upgrade("pilot", "engine"), "outside-base");
+  assert.equal(game.upgradeAll("pilot", "engine"), "outside-base");
   assert.equal(game.refund("pilot", "hull"), "outside-base");
+  assert.equal(game.refundAll("pilot", "hull"), "outside-base");
   assert.equal(game.progressionFor("pilot")?.skillPoints, 6);
 });
 
@@ -753,6 +757,41 @@ test("players refund one rank for one skillpoint while inside their own base", (
   assert.equal(ship.maxHp, 25);
   assert.equal(ship.hp, 25);
   assert.equal(game.refund("pilot", "hull"), "no-rank");
+});
+
+test("bulk upgrade spends every available skillpoint on one attribute", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("pilot", "Pilot", {}, "red");
+  const ship = game["ships"].get("pilot")!;
+
+  assert.equal(game.upgradeAll("pilot", "engine"), undefined);
+  assert.equal(ship.upgrades.engine, 16);
+  assert.equal(game.progressionFor("pilot")?.skillPoints, 0);
+  assert.equal(game.upgradeAll("pilot", "engine"), "no-points");
+
+  const hullGame = new Game();
+  clearAsteroids(hullGame);
+  hullGame.addShip("pilot", "Pilot", {}, "red");
+  const hullShip = hullGame["ships"].get("pilot")!;
+  assert.equal(hullGame.upgradeAll("pilot", "hull"), undefined);
+  assert.equal(hullShip.upgrades.hull, 16);
+  assert.equal(hullShip.maxHp, 105);
+  assert.equal(hullShip.hp, 105);
+});
+
+test("bulk refund returns all ranks of one attribute as skillpoints", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("pilot", "Pilot", {}, "red");
+  const ship = game["ships"].get("pilot")!;
+
+  assert.equal(game.refundAll("pilot", "hull"), undefined);
+  assert.equal(ship.upgrades.hull, 0);
+  assert.equal(ship.maxHp, 25);
+  assert.equal(ship.hp, 25);
+  assert.equal(game.progressionFor("pilot")?.skillPoints, 16);
+  assert.equal(game.refundAll("pilot", "hull"), "no-rank");
 });
 
 test("engine, handling, and top-speed ranks affect ship movement", () => {
@@ -1336,7 +1375,8 @@ test("destroying an ordinary asteroid can drop an upgrade", () => {
     remaining: 1,
   };
   const originalRandom = Math.random;
-  Math.random = () => 0.1;
+  const randomValues = [0.1, 0.8];
+  Math.random = () => randomValues.shift() ?? 0.5;
   try {
     game["hitAsteroid"](0, shot.vx, shot.vy, { x: 980, y: 500 }, shot.ownerId);
   } finally {
@@ -1344,6 +1384,7 @@ test("destroying an ordinary asteroid can drop an upgrade", () => {
   }
 
   assert.equal(game["upgradeDrops"].length, 1);
+  assert.equal(game["upgradeDrops"][0].kind, "attribute");
   assert.deepEqual(game["upgradeDrops"][0].pos, { x: 1000, y: 500 });
   assert.equal(game.upgradeDropsFor("a").length, 1);
   assert.equal(game.progressionFor("a")?.asteroidPoints, 1);
@@ -1354,7 +1395,13 @@ test("collecting an upgrade adjusts two different attributes without spending sk
   disableBaseCannons(game);
   clearAsteroids(game);
   game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
-  game["upgradeDrops"].push({ id: "upgrade-test", pos: { x: 2048, y: 2000 }, radius: 18, angle: 0 });
+  game["upgradeDrops"].push({
+    id: "upgrade-test",
+    pos: { x: 2048, y: 2000 },
+    radius: 18,
+    angle: 0,
+    kind: "attribute",
+  });
   const originalRandom = Math.random;
   Math.random = () => 0.5;
   try {
@@ -1369,6 +1416,185 @@ test("collecting an upgrade adjusts two different attributes without spending sk
   assert.equal(progression.cannonMode, "single");
   assert.equal(progression.skillPoints, 6);
   assert.equal(game["upgradeDrops"].length, 0);
+});
+
+test("collecting an armor pickup restores 10 armor and increases max armor by any overflow", () => {
+  for (const [startingArmor, expectedArmor, expectedMaxArmor] of [
+    [8, 18, MAX_ARMOR],
+    [27, MAX_ARMOR, MAX_ARMOR + 7],
+    [MAX_ARMOR, MAX_ARMOR, MAX_ARMOR + 10],
+  ]) {
+    const game = new Game();
+    disableBaseCannons(game);
+    clearAsteroids(game);
+    game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
+    const ship = game["ships"].get("a")!;
+    ship.x = 2000;
+    ship.y = 2000;
+    ship.armor = startingArmor;
+    game["upgradeDrops"].push({
+      id: "armor-pickup",
+      pos: { x: 2000, y: 2000 },
+      radius: 18,
+      angle: 0,
+      kind: "armor",
+    });
+
+    game.step(1 / 120);
+
+    assert.equal(ship.armor, expectedArmor);
+    assert.equal(ship.maxArmor, expectedMaxArmor);
+    assert.equal(game.snapshotFor("a")[0].maxArmor, expectedMaxArmor);
+    assert.equal(game["upgradeDrops"].length, 0);
+  }
+});
+
+test("respawning refills armor to the increased maximum", () => {
+  const game = new Game();
+  disableBaseCannons(game);
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
+  const ship = game["ships"].get("a")!;
+  ship.maxArmor += 10;
+  ship.armor = 0;
+  ship.hp = 0;
+  ship.respawnTimer = 0;
+
+  game.step(1 / 120);
+
+  assert.equal(ship.armor, MAX_ARMOR + 10);
+  assert.equal(ship.maxArmor, MAX_ARMOR + 10);
+});
+
+test("destroying an ordinary asteroid can create a wormhole directly", () => {
+  const game = new Game();
+  const rock = game["asteroids"].find((asteroid) => !asteroid.indomitable)!;
+  game["asteroids"].splice(0, game["asteroids"].length, rock);
+  Object.assign(rock, { pos: { x: 1000, y: 500 }, radius: 24, origin: { radius: 24 } });
+  game.addShip("a", "A", { x: 900, y: 500 }, "red");
+  const originalRandom = Math.random;
+  const randomValues = [0.1, 0.55];
+  Math.random = () => randomValues.shift() ?? 0.5;
+  try {
+    game["hitAsteroid"](0, 1, 0, { x: 980, y: 500 }, "a");
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(game["upgradeDrops"].length, 0);
+  assert.equal(game["wormholes"].length, 1);
+  assert.deepEqual(game["wormholes"][0].pos, { x: 1000, y: 500 });
+  assert.equal(game.wormholesFor("a").length, 1);
+});
+
+test("destroying an ordinary asteroid can drop an armor pickup", () => {
+  const game = new Game();
+  const rock = game["asteroids"].find((asteroid) => !asteroid.indomitable)!;
+  game["asteroids"].splice(0, game["asteroids"].length, rock);
+  Object.assign(rock, { pos: { x: 1000, y: 500 }, radius: 24, origin: { radius: 24 } });
+  game.addShip("a", "A", { x: 900, y: 500 }, "red");
+  const originalRandom = Math.random;
+  const randomValues = [0.1, 0.75];
+  Math.random = () => randomValues.shift() ?? 0.5;
+  try {
+    game["hitAsteroid"](0, 1, 0, { x: 980, y: 500 }, "a");
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(game["upgradeDrops"].length, 1);
+  assert.equal(game["upgradeDrops"][0].kind, "armor");
+  assert.deepEqual(game["upgradeDrops"][0].pos, { x: 1000, y: 500 });
+});
+
+test("wormhole endpoints only teleport objects when another endpoint exists", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 1000, y: 1000 }, "red");
+  game["wormholes"].push({
+    id: "wormhole-1",
+    pos: { x: 1000, y: 1000 },
+    radius: 48,
+    angle: 0,
+  });
+
+  game.step(1 / 120);
+  assert.deepEqual({ x: game["ships"].get("a")!.x, y: game["ships"].get("a")!.y }, { x: 1000, y: 1000 });
+
+  game["wormholes"].push({
+    id: "wormhole-2",
+    pos: { x: 2500, y: 2500 },
+    radius: 48,
+    angle: 0,
+  });
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    game.step(1 / 120);
+    const ship = game["ships"].get("a")!;
+    assert.deepEqual({ x: ship.x, y: ship.y }, { x: 2500, y: 2500 });
+    assert.equal(game.snapshotFor("a").find((state) => state.id === "a")?.teleported, true);
+    game.step(1 / 120);
+    assert.deepEqual({ x: ship.x, y: ship.y }, { x: 2500, y: 2500 }, "exit lock prevents immediate return");
+    assert.equal(game.snapshotFor("a").find((state) => state.id === "a")?.teleported, undefined);
+
+    ship.vx = 375;
+    for (let i = 0; i < 30; i++) game.step(1 / 30);
+    assert.ok(ship.x > 2500 + 48 + SHIP_RADIUS);
+    assert.equal(game["wormholeLocks"].has("ship:a"), false, "lock clears once the ship leaves the exit");
+  } finally {
+    Math.random = originalRandom;
+  }
+});
+
+test("wormholes across the small-world seam teleport asteroids, shots, and missiles", () => {
+  const game = new Game("small");
+  clearAsteroids(game);
+  const start = { x: WORLDS.small.size - 10, y: 1000 };
+  const exit = { x: 2500, y: 2500 };
+  const entrance = { id: "wormhole-a", pos: { x: 20, y: start.y }, radius: 48, angle: 0 };
+  game["wormholes"].push(entrance, { id: "wormhole-b", pos: exit, radius: 48, angle: 0 });
+  game.addShip("viewer", "Viewer", { x: start.x, y: start.y + 100 }, "red");
+  assert.deepEqual(game.wormholesFor("viewer"), [entrance]);
+  const asteroid = game["createAsteroid"]({ radius: 20 }, start);
+  asteroid.vx = 12;
+  asteroid.vy = 3;
+  game["asteroids"].push(asteroid);
+  game["shots"].push({
+    id: "wormhole-shot",
+    ownerId: "a",
+    team: "red",
+    pos: { ...start },
+    vx: 30,
+    vy: 5,
+    damage: 5,
+    remaining: 1,
+  });
+  game["missiles"].push({
+    id: "wormhole-missile",
+    ownerId: "a",
+    pos: { ...start },
+    angle: 0,
+    speed: 30,
+    damage: 15,
+    remaining: 1,
+  });
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    game["moveAsteroids"](1 / 120);
+    game["moveShots"](1 / 120);
+    game["moveMissiles"](1 / 120);
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.deepEqual(asteroid.pos, exit);
+  assert.deepEqual({ vx: asteroid.vx, vy: asteroid.vy }, { vx: 12, vy: 3 });
+  assert.deepEqual(game["shots"][0].pos, exit);
+  assert.deepEqual({ vx: game["shots"][0].vx, vy: game["shots"][0].vy }, { vx: 30, vy: 5 });
+  assert.deepEqual(game["missiles"][0].pos, exit);
+  assert.equal(game["missiles"][0].speed, 30);
 });
 
 test("a rare asteroid drop creates another indomitable asteroid immediately", () => {
@@ -1408,7 +1634,13 @@ test("collecting an upgrade never creates an indomitable asteroid", () => {
   const game = new Game();
   clearAsteroids(game);
   game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
-  game["upgradeDrops"].push({ id: "upgrade-test", pos: { x: 2048, y: 2000 }, radius: 18, angle: 0 });
+  game["upgradeDrops"].push({
+    id: "upgrade-test",
+    pos: { x: 2048, y: 2000 },
+    radius: 18,
+    angle: 0,
+    kind: "attribute",
+  });
   const originalRandom = Math.random;
   Math.random = () => 0;
   try {
@@ -1419,6 +1651,154 @@ test("collecting an upgrade never creates an indomitable asteroid", () => {
 
   assert.equal(game["asteroids"].filter((asteroid) => asteroid.indomitable).length, 0);
   assert.equal(game["upgradeDrops"].length, 0);
+});
+
+test("destroying an ordinary asteroid can drop an all-attribute boost", () => {
+  const game = new Game();
+  const rock = game["asteroids"].find((asteroid) => !asteroid.indomitable)!;
+  game["asteroids"].splice(0, game["asteroids"].length, rock);
+  Object.assign(rock, { pos: { x: 1000, y: 500 }, radius: 24, origin: { radius: 24 } });
+  game.addShip("a", "A", { x: 900, y: 500 }, "red");
+  const originalRandom = Math.random;
+  const randomValues = [0.1, 0.1];
+  Math.random = () => randomValues.shift() ?? 0.5;
+  try {
+    game["hitAsteroid"](0, 1, 0, { x: 980, y: 500 }, "a");
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(game["upgradeDrops"].length, 1);
+  assert.equal(game["upgradeDrops"][0].kind, "allAttributes");
+});
+
+test("destroying an ordinary asteroid can drop a permanent highest-attribute boost", () => {
+  const game = new Game();
+  const rock = game["asteroids"].find((asteroid) => !asteroid.indomitable)!;
+  game["asteroids"].splice(0, game["asteroids"].length, rock);
+  Object.assign(rock, { pos: { x: 1000, y: 500 }, radius: 24, origin: { radius: 24 } });
+  game.addShip("a", "A", { x: 900, y: 500 }, "red");
+  const originalRandom = Math.random;
+  const randomValues = [0.1, 0.3];
+  Math.random = () => randomValues.shift() ?? 0.5;
+  try {
+    game["hitAsteroid"](0, 1, 0, { x: 980, y: 500 }, "a");
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(game["upgradeDrops"].length, 1);
+  assert.equal(game["upgradeDrops"][0].kind, "highestAttribute");
+});
+
+test("an all-attribute pickup temporarily adds ten ranks to every attribute", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
+  const ship = game["ships"].get("a")!;
+  game["upgradeDrops"].push({
+    id: "all-attributes-test",
+    pos: { x: ship.x + 1, y: ship.y },
+    radius: 18,
+    angle: 0,
+    kind: "allAttributes",
+  });
+
+  game.step(1 / 120);
+
+  assert.equal(ship.maxHp, 125);
+  assert.equal(ship.hp, 125, "the temporary hull ranks increase current and maximum hull");
+  for (const attribute of Object.keys(ship.upgrades) as Array<keyof typeof ship.upgrades>) {
+    const expectedRank = Math.min(
+      ship.upgrades[attribute] + 10,
+      UPGRADE_MAX_RANKS[attribute] ?? Infinity,
+    );
+    assert.equal(game["shipUpgradeRank"](ship, attribute), expectedRank, attribute);
+  }
+  assert.equal(game.progressionFor("a")?.skillPoints, 6);
+  assert.equal(game.progressionFor("a")?.upgrades.hull, 10, "temporary ranks do not change permanent upgrades");
+  assert.ok(Math.abs((game.progressionFor("a")?.allAttributesBoostRemaining ?? 0) - 10) < 1e-9);
+  assert.equal(game["upgradeDrops"].length, 0);
+
+  game.step(5);
+  game["upgradeDrops"].push({
+    id: "all-attributes-refresh",
+    pos: { x: ship.x, y: ship.y },
+    radius: 18,
+    angle: 0,
+    kind: "allAttributes",
+  });
+  game.step(1 / 120);
+  assert.equal(ship.maxHp, 125, "collecting another boost refreshes instead of stacking");
+  assert.ok(Math.abs((game.progressionFor("a")?.allAttributesBoostRemaining ?? 0) - 10) < 1e-9);
+
+  game.step(9.9);
+  assert.ok((game.progressionFor("a")?.allAttributesBoostRemaining ?? 0) > 0);
+  game.step(0.11);
+  assert.equal(ship.maxHp, 75);
+  assert.equal(ship.hp, 75, "hull is clamped when temporary hull ranks expire");
+  for (const attribute of Object.keys(ship.upgrades) as Array<keyof typeof ship.upgrades>) {
+    assert.equal(game["shipUpgradeRank"](ship, attribute), ship.upgrades[attribute], attribute);
+  }
+  assert.equal(game.progressionFor("a")?.allAttributesBoostRemaining, 0);
+});
+
+test("a permanent attribute pickup adds five ranks to a random tied highest attribute", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
+  const ship = game["ships"].get("a")!;
+  ship.upgrades.engine = 15;
+  ship.upgrades.handling = 15;
+  game["upgradeDrops"].push({
+    id: "highest-attribute-test",
+    pos: { x: ship.x + 1, y: ship.y },
+    radius: 18,
+    angle: 0,
+    kind: "highestAttribute",
+  });
+  const originalRandom = Math.random;
+  Math.random = () => 0.99;
+  try {
+    game.step(1 / 120);
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(ship.upgrades.engine, 15);
+  assert.equal(ship.upgrades.handling, 20, "the selected tied highest rank gains five permanent ranks");
+  assert.equal(ship.upgrades.hull, 10);
+  assert.equal(game.progressionFor("a")?.skillPoints, 6);
+  assert.equal(game["upgradeDrops"].length, 0);
+});
+
+test("a permanent hull pickup updates maximum hull and remains effective during the temporary attribute boost", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
+  const ship = game["ships"].get("a")!;
+  ship.upgrades.hull = 11;
+  ship.allAttributesBoostUntilMs = 10_000;
+  ship.maxHp = game["shipUpgradeValue"](ship, "hull");
+  ship.hp = ship.maxHp;
+  game["upgradeDrops"].push({
+    id: "highest-hull-test",
+    pos: { x: ship.x + 1, y: ship.y },
+    radius: 18,
+    angle: 0,
+    kind: "highestAttribute",
+  });
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    game.step(1 / 120);
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(ship.upgrades.hull, 16);
+  assert.equal(ship.maxHp, 155);
+  assert.equal(ship.hp, 155);
 });
 
 test("a shot glancing off the indomitable asteroid leaves it intact and gives a brief ricochet spark", () => {

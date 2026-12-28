@@ -72,6 +72,7 @@ const audio = new GameAudio();
 for (const mode of CANNON_MODES) cannonMode.add(new Option(CANNON_MODE_LABELS[mode], mode));
 const infoBoost = document.getElementById("info-boost") as HTMLElement;
 const infoAsteroidPoints = document.getElementById("info-asteroid-points") as HTMLElement;
+const infoAttributeBoost = document.getElementById("info-attribute-boost") as HTMLElement;
 const hpBar = document.getElementById("hp-bar") as HTMLElement;
 const hpFill = document.getElementById("hp-fill") as HTMLElement;
 const armorBar = document.getElementById("armor-bar") as HTMLElement;
@@ -494,16 +495,18 @@ function showPilotInfo(me: ShipState | undefined): void {
   hpFill.style.backgroundColor = me ? hpColor(me.hp, me.maxHp) : "";
   hpBar.setAttribute("aria-valuenow", me ? String(me.hp) : "0");
   hpBar.setAttribute("aria-valuemax", me ? String(me.maxHp) : "0");
-  const armor = me ? Math.max(0, Math.min(MAX_ARMOR, me.armor)) : 0;
-  infoArmor.textContent = me ? `${Number(armor.toFixed(1))} / ${MAX_ARMOR}` : "-";
+  const maxArmor = me?.maxArmor ?? MAX_ARMOR;
+  const armor = me ? Math.max(0, Math.min(maxArmor, me.armor)) : 0;
+  infoArmor.textContent = me ? `${Number(armor.toFixed(1))} / ${maxArmor}` : "-";
   infoArmorThreshold.textContent = me ? Number(me.armorThreshold.toFixed(2)).toString() : "-";
-  armorFill.style.width = `${(armor / MAX_ARMOR) * 100}%`;
+  armorFill.style.width = `${(armor / maxArmor) * 100}%`;
   armorBar.setAttribute("aria-valuenow", String(Number(armor.toFixed(1))));
-  armorBar.setAttribute("aria-valuemax", String(MAX_ARMOR));
+  armorBar.setAttribute("aria-valuemax", String(maxArmor));
   if (!me) {
     infoPoints.textContent = "-";
     infoBoost.textContent = "-";
     infoAsteroidPoints.textContent = "-";
+    infoAttributeBoost.textContent = "-";
   }
 }
 
@@ -548,7 +551,12 @@ function showBaseInfo(me: ShipState | undefined, bases: BaseState[], nowMs: numb
 
 function showWeapon(progress: PlayerProgression | undefined, alive: boolean): void {
   const pending = progress?.pendingWeapon;
-  const pattern = progress?.upgrades.cannonPattern ?? 0;
+  const pattern = progress
+    ? Math.min(
+      progress.upgrades.cannonPattern + (progress.allAttributesBoostRemaining > 0 ? 10 : 0),
+      UPGRADE_MAX_RANKS.cannonPattern ?? Infinity,
+    )
+    : 0;
   cannonModeControl.classList.toggle("hidden", !progress || pattern === 0);
   cannonMode.disabled = !alive;
   for (let i = 0; i < cannonMode.options.length; i++) {
@@ -579,6 +587,9 @@ function updateUpgradeMenu(progress: PlayerProgression, boosting: boolean): void
   playerProgression = progress;
   infoPoints.textContent = String(progress.skillPoints);
   infoAsteroidPoints.textContent = String(progress.asteroidPoints);
+  infoAttributeBoost.textContent = progress.allAttributesBoostRemaining > 0
+    ? `${progress.allAttributesBoostRemaining.toFixed(1)}s`
+    : "Inactive";
   const charge = Math.floor(progress.boostCharge * 100);
   infoBoost.textContent = boosting ? `Boosting (${charge}%)` : progress.boostCharge === 1 ? "Ready" : `${charge}%`;
   upgradeToggle.classList.toggle("hidden", !progress.inBase);
@@ -603,8 +614,18 @@ function updateUpgradeMenu(progress: PlayerProgression, boosting: boolean): void
     button.textContent = maxed ? "Max rank" : key === "cannonPattern"
       ? `Unlock ${CANNON_MODE_LABELS[CANNON_MODES[rank + 1]]} (1 point)`
       : "Upgrade (1 point)";
+    const upgradeAllButton = row.querySelector<HTMLButtonElement>("[data-upgrade-all]");
+    if (upgradeAllButton) {
+      upgradeAllButton.disabled = !progress.inBase || progress.skillPoints < 1 || maxed;
+      upgradeAllButton.textContent = `Spend all (${progress.skillPoints})`;
+    }
     const refundButton = row.querySelector<HTMLButtonElement>("[data-refund]")!;
     refundButton.disabled = !progress.inBase || rank === 0;
+    const refundAllButton = row.querySelector<HTMLButtonElement>("[data-refund-all]");
+    if (refundAllButton) {
+      refundAllButton.disabled = !progress.inBase || rank === 0;
+      refundAllButton.textContent = `Refund all (${rank})`;
+    }
   }
 }
 
@@ -635,6 +656,22 @@ for (const button of upgradePanel.querySelectorAll<HTMLButtonElement>("[data-ref
     const attribute = button.dataset.refund;
     if (!ws || ws.readyState !== WebSocket.OPEN || !isUpgradeAttribute(attribute)) return;
     const msg: ClientMessage = { type: "refund", attribute };
+    ws.send(JSON.stringify(msg));
+  });
+}
+for (const button of upgradePanel.querySelectorAll<HTMLButtonElement>("[data-upgrade-all]")) {
+  button.addEventListener("click", () => {
+    const attribute = button.dataset.upgradeAll;
+    if (!ws || ws.readyState !== WebSocket.OPEN || !isUpgradeAttribute(attribute)) return;
+    const msg: ClientMessage = { type: "upgrade-all", attribute };
+    ws.send(JSON.stringify(msg));
+  });
+}
+for (const button of upgradePanel.querySelectorAll<HTMLButtonElement>("[data-refund-all]")) {
+  button.addEventListener("click", () => {
+    const attribute = button.dataset.refundAll;
+    if (!ws || ws.readyState !== WebSocket.OPEN || !isUpgradeAttribute(attribute)) return;
+    const msg: ClientMessage = { type: "refund-all", attribute };
     ws.send(JSON.stringify(msg));
   });
 }
@@ -728,6 +765,7 @@ function connect(): void {
         msg.beams ?? [],
         msg.bases ?? [],
         msg.cores ?? [],
+        msg.wormholes ?? [],
       );
       updateUpgradeMenu(msg.player, me?.boosting === true);
     } else if (msg.type === "upgrade-result") {

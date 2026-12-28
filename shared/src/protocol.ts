@@ -49,13 +49,16 @@ export interface ShipState {
   hp: number;
   /** Maximum hit points; varies with the ship's hull upgrades. */
   maxHp: number;
-  /** Armor hit points and current damage threshold. */
+  /** Current and maximum armor hit points, plus current damage threshold. */
   armor: number;
+  maxArmor: number;
   armorThreshold: number;
   /** Engine output, 0 (off) to 1 (full thrust); builds while thrust is held. Drives the engine flame. */
   throttle: number;
   /** The booster is currently firing. */
   boosting?: boolean;
+  /** This object teleported during the current simulation step; clients should not interpolate across it. */
+  teleported?: boolean;
 }
 
 export interface AsteroidState {
@@ -64,9 +67,18 @@ export interface AsteroidState {
   radius: number;
   angle: number;
   indomitable: boolean;
+  teleported?: boolean;
 }
 
 export interface UpgradeDropState {
+  id: string;
+  pos: Vec2;
+  radius: number;
+  angle: number;
+  kind: "attribute" | "allAttributes" | "highestAttribute" | "armor";
+}
+
+export interface WormholeState {
   id: string;
   pos: Vec2;
   radius: number;
@@ -109,6 +121,7 @@ export interface ExplosionState {
 export interface ShotState {
   id: string;
   pos: Vec2;
+  teleported?: boolean;
 }
 
 export interface MissileState {
@@ -116,6 +129,7 @@ export interface MissileState {
   pos: Vec2;
   /** Heading in radians. */
   angle: number;
+  teleported?: boolean;
 }
 
 /** An audible weapon launch during this tick, independent of projectile lifetime. */
@@ -155,6 +169,8 @@ export type ClientMessage =
   | { type: "join"; name: string; team: TeamColor; size: GameSize }
   | { type: "upgrade"; attribute: UpgradeAttribute }
   | { type: "refund"; attribute: UpgradeAttribute }
+  | { type: "upgrade-all"; attribute: UpgradeAttribute }
+  | { type: "refund-all"; attribute: UpgradeAttribute }
   | { type: "weapon"; weapon: WeaponType }
   | { type: "core-interact" }
   | { type: "cannon-mode"; mode: CannonMode }
@@ -182,6 +198,7 @@ export type ServerMessage =
       coreAction?: "tow" | "deposit";
       asteroids: AsteroidState[];
       upgradeDrops: UpgradeDropState[];
+      wormholes: WormholeState[];
       /** Effects in progress near the receiving player: ship explosions, rock debris, ... */
       explosions: ExplosionState[];
       shots: ShotState[];

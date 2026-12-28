@@ -64,6 +64,7 @@ import {
   type ShotState,
   type TeamColor,
   type Vec2,
+  type WormholeState,
   type WeaponType,
   type WeaponFire,
 } from "@star-defender/shared";
@@ -82,7 +83,16 @@ const MIN_FRAGMENT_RADIUS = 25;
 const STATIONARY_SPLIT_SPEED = 12;
 const UPGRADE_DROP_CHANCE = 0.2;
 const UPGRADE_IAO_CHANCE = 0.05;
+const ALL_ATTRIBUTES_DROP_CHANCE = 0.2;
+const HIGHEST_ATTRIBUTE_DROP_CHANCE = 0.2;
+const WORMHOLE_DROP_CHANCE = 0.2;
+const ARMOR_DROP_CHANCE = 0.2;
+const ALL_ATTRIBUTES_RANK_BONUS = 10;
+const HIGHEST_ATTRIBUTE_RANK_BONUS = 5;
+const ARMOR_PICKUP_AMOUNT = 10;
+const ALL_ATTRIBUTES_DURATION_MS = 10_000;
 const UPGRADE_DROP_RADIUS = 18;
+const WORMHOLE_RADIUS = 48;
 const IAO_RADIUS = 42;
 const UPGRADE_DROP_ROTATION_SPEED = 0.5;
 const IAO_SPEED = 180;
@@ -139,6 +149,7 @@ interface Ship {
   hp: number;
   maxHp: number;
   armor: number;
+  maxArmor: number;
   armorThreshold: number;
   skillPoints: number;
   asteroidPoints: number;
@@ -149,6 +160,7 @@ interface Ship {
   boostCoasting: boolean;
   boostPressed: boolean;
   upgrades: UpgradeRanks;
+  allAttributesBoostUntilMs: number;
   /** Seconds until respawn while destroyed (hp is 0), otherwise 0. */
   respawnTimer: number;
   shotCooldown: number;
@@ -210,6 +222,8 @@ export class Game {
   private readonly asteroidSpawnPoints: Vec2[] = [];
   private asteroids: Asteroid[];
   private upgradeDrops: UpgradeDropState[] = [];
+  private wormholes: WormholeState[] = [];
+  private wormholeLocks = new Map<string, string>();
   /** Simulated time in ms; explosions are aged against it. */
   private clockMs = 0;
   private nextExplosionId = 1;
@@ -217,6 +231,7 @@ export class Game {
   private explosions: (Omit<ExplosionState, "age"> & { startedMs: number })[] = [];
   private shots: Shot[] = [];
   private missiles: Missile[] = [];
+  private teleportedThisStep = new Set<string>();
   /** Laser beams fired during the last step. */
   private beams: BeamState[] = [];
   private weaponFires: WeaponFire[] = [];
@@ -224,6 +239,7 @@ export class Game {
   private nextAsteroidId = 1;
   private nextIaoId = 1;
   private nextUpgradeDropId = 1;
+  private nextWormholeId = 1;
   private nextShotId = 1;
   private nextMissileId = 1;
 
@@ -486,6 +502,7 @@ export class Game {
       hp: maxHp,
       maxHp,
       armor: MAX_ARMOR,
+      maxArmor: MAX_ARMOR,
       armorThreshold: ARMOR_THRESHOLD,
       skillPoints: STARTING_SKILL_POINTS,
       asteroidPoints: 0,
@@ -495,6 +512,7 @@ export class Game {
       boostCoasting: false,
       boostPressed: false,
       upgrades,
+      allAttributesBoostUntilMs: 0,
       respawnTimer: 0,
       shotCooldown: 0,
       cannonMode: "single",
@@ -549,6 +567,7 @@ export class Game {
       hits: ship.hits,
       missiles: ship.missiles,
       boostCharge: ship.boostCharge,
+      allAttributesBoostRemaining: Math.max(0, (ship.allAttributesBoostUntilMs - this.clockMs) / 1000),
     };
   }
 
@@ -562,7 +581,7 @@ export class Game {
 
   selectCannonMode(id: string, mode: CannonMode): void {
     const ship = this.ships.get(id);
-    if (!ship || ship.hp <= 0 || CANNON_MODES.indexOf(mode) > ship.upgrades.cannonPattern) return;
+    if (!ship || ship.hp <= 0 || CANNON_MODES.indexOf(mode) > this.shipUpgradeRank(ship, "cannonPattern")) return;
     ship.cannonMode = mode;
   }
 
@@ -577,7 +596,27 @@ export class Game {
     if (attribute === "cannonPattern") ship.cannonMode = CANNON_MODES[ship.upgrades.cannonPattern];
     if (attribute === "hull") {
       const previousMaxHp = ship.maxHp;
-      ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
+      ship.maxHp = this.shipUpgradeValue(ship, "hull");
+      ship.hp = Math.min(ship.maxHp, ship.hp + ship.maxHp - previousMaxHp);
+    }
+    return undefined;
+  }
+
+  upgradeAll(id: string, attribute: UpgradeAttribute): UpgradeFailureReason | undefined {
+    const ship = this.ships.get(id);
+    if (!ship || !this.isInTeamBase(ship)) return "outside-base";
+    if (ship.skillPoints < 1) return "no-points";
+
+    const maxRank = UPGRADE_MAX_RANKS[attribute] ?? Infinity;
+    const ranksToAdd = Math.min(ship.skillPoints, maxRank - ship.upgrades[attribute]);
+    if (ranksToAdd < 1) return "max-rank";
+
+    const previousMaxHp = ship.maxHp;
+    ship.upgrades[attribute] += ranksToAdd;
+    ship.skillPoints -= ranksToAdd;
+    if (attribute === "cannonPattern") ship.cannonMode = CANNON_MODES[ship.upgrades.cannonPattern];
+    if (attribute === "hull") {
+      ship.maxHp = this.shipUpgradeValue(ship, "hull");
       ship.hp = Math.min(ship.maxHp, ship.hp + ship.maxHp - previousMaxHp);
     }
     return undefined;
@@ -594,7 +633,23 @@ export class Game {
     }
     ship.skillPoints++;
     if (attribute === "hull") {
-      ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
+      ship.maxHp = this.shipUpgradeValue(ship, "hull");
+      ship.hp = Math.min(ship.hp, ship.maxHp);
+    }
+    return undefined;
+  }
+
+  refundAll(id: string, attribute: UpgradeAttribute): RefundFailureReason | undefined {
+    const ship = this.ships.get(id);
+    if (!ship || !this.isInTeamBase(ship)) return "outside-base";
+    const ranks = ship.upgrades[attribute];
+    if (ranks < 1) return "no-rank";
+
+    ship.upgrades[attribute] = 0;
+    ship.skillPoints += ranks;
+    if (attribute === "cannonPattern") ship.cannonMode = CANNON_MODES[0];
+    if (attribute === "hull") {
+      ship.maxHp = this.shipUpgradeValue(ship, "hull");
       ship.hp = Math.min(ship.hp, ship.maxHp);
     }
     return undefined;
@@ -616,6 +671,8 @@ export class Game {
     this.tick++;
     this.clockMs += dt * 1000;
     this.weaponFires = [];
+    this.teleportedThisStep.clear();
+    this.expireAttributeBoosts();
     this.explosions = this.explosions.filter((e) => this.clockMs - e.startedMs < EXPLOSION_DURATION_MS[e.kind]);
     const lasers = [...this.ships.values()].filter(
       (s) => s.weapon === "laser" && !s.weaponSwitch && (s.input.fire || s.firePressed),
@@ -635,6 +692,7 @@ export class Game {
       this.moveShots(h);
       this.moveMissiles(h);
     }
+    this.pruneWormholeLocks();
     this.fireLasers(lasers, dt);
     this.serviceInBase(dt);
     this.respawnAsteroids();
@@ -690,16 +748,39 @@ export class Game {
       this.addExplosion("rockBreak", asteroid.pos, asteroid.vx, asteroid.vy, asteroid.radius);
       this.asteroids.splice(index, 1);
       if (Math.random() < UPGRADE_DROP_CHANCE) {
-        if (Math.random() < UPGRADE_IAO_CHANCE) {
+        const dropTypeRoll = Math.random();
+        if (dropTypeRoll < UPGRADE_IAO_CHANCE) {
           const iao = this.createAsteroid({ radius: IAO_RADIUS }, asteroid.pos, true);
           this.asteroids.push(iao);
           this.aimIaoAtClosestPlayer(iao);
+        } else if (
+          dropTypeRoll <
+          UPGRADE_IAO_CHANCE +
+            ALL_ATTRIBUTES_DROP_CHANCE +
+            HIGHEST_ATTRIBUTE_DROP_CHANCE +
+            WORMHOLE_DROP_CHANCE
+        ) {
+          this.createWormhole(asteroid.pos);
         } else {
+          const armorDropThreshold =
+            UPGRADE_IAO_CHANCE +
+            ALL_ATTRIBUTES_DROP_CHANCE +
+            HIGHEST_ATTRIBUTE_DROP_CHANCE +
+            WORMHOLE_DROP_CHANCE +
+            ARMOR_DROP_CHANCE;
           this.upgradeDrops.push({
             id: `upgrade-${this.nextUpgradeDropId++}`,
             pos: { ...asteroid.pos },
             radius: UPGRADE_DROP_RADIUS,
             angle: 0,
+            kind:
+              dropTypeRoll < UPGRADE_IAO_CHANCE + ALL_ATTRIBUTES_DROP_CHANCE
+                ? "allAttributes"
+                : dropTypeRoll < UPGRADE_IAO_CHANCE + ALL_ATTRIBUTES_DROP_CHANCE + HIGHEST_ATTRIBUTE_DROP_CHANCE
+                  ? "highestAttribute"
+                  : dropTypeRoll < armorDropThreshold
+                    ? "armor"
+                    : "attribute",
           });
         }
       }
@@ -804,6 +885,7 @@ export class Game {
       }
       shot.pos.x = wrap(shot.pos.x + dx, this.worldSize);
       shot.pos.y = wrap(shot.pos.y + dy, this.worldSize);
+      this.teleportAtWormhole(`shot:${shot.id}`, shot.pos, SHOT_RADIUS);
       shot.remaining -= travel;
       return shot.remaining > TIME_EPSILON;
     });
@@ -825,7 +907,7 @@ export class Game {
       pos,
       angle,
       speed: MISSILE_SPEED + forwardSpeed,
-      damage: upgradeValue("shotDamage", s.upgrades.shotDamage) * MISSILE_DAMAGE_FACTOR,
+      damage: this.shipUpgradeValue(s, "shotDamage") * MISSILE_DAMAGE_FACTOR,
       remaining: MISSILE_LIFETIME,
     });
     this.weaponFires.push({ weapon: "missile", pos: { ...pos } });
@@ -863,6 +945,7 @@ export class Game {
       if (hitTime !== Infinity || missile.remaining <= TIME_EPSILON) {
         detonations.push({ missile, pos: { ...missile.pos } });
       } else {
+        this.teleportAtWormhole(`missile:${missile.id}`, missile.pos, MISSILE_RADIUS);
         flying.push(missile);
       }
     }
@@ -929,9 +1012,9 @@ export class Game {
       const focus = s.laserFocus.held / LASER_FOCUS_SECONDS;
       s.laserFocus.held = Math.min(LASER_FOCUS_SECONDS, s.laserFocus.held + dt);
       const points = [{ ...pos }];
-      let remaining = upgradeValue("laserRange", s.upgrades.laserRange);
+      let remaining = this.shipUpgradeValue(s, "laserRange");
       let potency = 1;
-      const dps = upgradeValue("laserIntensity", s.upgrades.laserIntensity) *
+      const dps = this.shipUpgradeValue(s, "laserIntensity") *
         (1 + focus * (LASER_FOCUS_MULTIPLIER - 1));
       for (let bounce = 0; ; bounce++) {
         const dx = dirX * remaining;
@@ -1015,7 +1098,11 @@ export class Game {
       if (asteroid.indomitable && hitShield) this.aimIaoAtClosestPlayer(asteroid);
       if (asteroid.indomitable) this.faceIaoTowardClosestPlayer(asteroid);
     }
+    for (const asteroid of this.asteroids) {
+      this.teleportAtWormhole(`asteroid:${asteroid.id}`, asteroid.pos, asteroid.radius);
+    }
     for (const drop of this.upgradeDrops) drop.angle += UPGRADE_DROP_ROTATION_SPEED * dt;
+    for (const wormhole of this.wormholes) wormhole.angle += UPGRADE_DROP_ROTATION_SPEED * dt;
   }
 
   private closestPlayerDirection(iao: Asteroid): { dx: number; dy: number; distance: number } | undefined {
@@ -1052,9 +1139,84 @@ export class Game {
     iao.vy = (direction.dy / direction.distance) * IAO_SPEED;
   }
 
+  private createWormhole(pos: Vec2): void {
+    this.wormholes.push({
+      id: `wormhole-${this.nextWormholeId++}`,
+      pos: { ...pos },
+      radius: WORMHOLE_RADIUS,
+      angle: 0,
+    });
+  }
+
+  private hasAllAttributesBoost(ship: Ship): boolean {
+    return ship.allAttributesBoostUntilMs > this.clockMs;
+  }
+
+  private shipUpgradeRank(ship: Ship, attribute: UpgradeAttribute): number {
+    const boost = this.hasAllAttributesBoost(ship)
+      ? ALL_ATTRIBUTES_RANK_BONUS
+      : 0;
+    return Math.min(ship.upgrades[attribute] + boost, UPGRADE_MAX_RANKS[attribute] ?? Infinity);
+  }
+
+  private shipUpgradeValue(ship: Ship, attribute: UpgradeAttribute): number {
+    return upgradeValue(attribute, this.shipUpgradeRank(ship, attribute));
+  }
+
+  private expireAttributeBoosts(): void {
+    for (const ship of this.ships.values()) {
+      if (ship.allAttributesBoostUntilMs === 0 || this.hasAllAttributesBoost(ship)) continue;
+      ship.allAttributesBoostUntilMs = 0;
+      if (CANNON_MODES.indexOf(ship.cannonMode) > ship.upgrades.cannonPattern) {
+        ship.cannonMode = CANNON_MODES[ship.upgrades.cannonPattern];
+      }
+      ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
+      ship.hp = Math.min(ship.hp, ship.maxHp);
+    }
+  }
+
   private collectUpgradeDrop(index: number, ship: Ship): void {
+    const drop = this.upgradeDrops[index];
+    if (drop.kind === "armor") {
+      this.upgradeDrops.splice(index, 1);
+      const restored = Math.min(ARMOR_PICKUP_AMOUNT, ship.maxArmor - ship.armor);
+      ship.armor += restored;
+      ship.maxArmor += ARMOR_PICKUP_AMOUNT - restored;
+      return;
+    }
+
+    if (drop.kind === "allAttributes") {
+      this.upgradeDrops.splice(index, 1);
+      const alreadyBoosted = this.hasAllAttributesBoost(ship);
+      ship.allAttributesBoostUntilMs = this.clockMs + ALL_ATTRIBUTES_DURATION_MS;
+      if (!alreadyBoosted) {
+        const previousMaxHp = ship.maxHp;
+        ship.maxHp = this.shipUpgradeValue(ship, "hull");
+        ship.hp = Math.min(ship.maxHp, ship.hp + ship.maxHp - previousMaxHp);
+      }
+      return;
+    }
+
     const attributes = (Object.keys(UPGRADE_DEFINITIONS) as UpgradeAttribute[])
       .filter((attribute) => attribute !== "cannonPattern");
+    if (drop.kind === "highestAttribute") {
+      const candidates = attributes.filter(
+        (attribute) =>
+          ship.upgrades[attribute] + HIGHEST_ATTRIBUTE_RANK_BONUS <= (UPGRADE_MAX_RANKS[attribute] ?? Infinity),
+      );
+      this.upgradeDrops.splice(index, 1);
+      if (candidates.length === 0) return;
+      const highestRank = Math.max(...candidates.map((attribute) => ship.upgrades[attribute]));
+      const highestAttributes = candidates.filter((attribute) => ship.upgrades[attribute] === highestRank);
+      const attribute = highestAttributes[Math.floor(Math.random() * highestAttributes.length)];
+      const previousMaxHp = ship.maxHp;
+      ship.upgrades[attribute] += HIGHEST_ATTRIBUTE_RANK_BONUS;
+      if (attribute === "hull") {
+        ship.maxHp = this.shipUpgradeValue(ship, "hull");
+        ship.hp = Math.min(ship.maxHp, ship.hp + ship.maxHp - previousMaxHp);
+      }
+      return;
+    }
     const decreaseOptions = attributes.filter((attribute) => ship.upgrades[attribute] > 0);
     if (decreaseOptions.length === 0) return;
     const decreased = decreaseOptions[Math.floor(Math.random() * decreaseOptions.length)];
@@ -1066,7 +1228,7 @@ export class Game {
     ship.upgrades[decreased]--;
     ship.upgrades[increased] += 2;
     if (decreased === "hull" || increased === "hull") {
-      ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
+      ship.maxHp = this.shipUpgradeValue(ship, "hull");
       ship.hp = Math.min(ship.maxHp, ship.hp + Math.max(0, ship.maxHp - previousMaxHp));
     }
   }
@@ -1079,6 +1241,37 @@ export class Game {
         this.collectUpgradeDrop(i, ship);
         return;
       }
+    }
+  }
+
+  private teleportAtWormhole(entityKey: string, pos: Vec2, radius: number): boolean {
+    const lockedId = this.wormholeLocks.get(entityKey);
+    const lockedWormhole = this.wormholes.find((wormhole) => wormhole.id === lockedId);
+    if (lockedWormhole && this.distanceFrom(pos, lockedWormhole.pos) < radius + lockedWormhole.radius) return false;
+    if (lockedId) this.wormholeLocks.delete(entityKey);
+
+    if (this.wormholes.length < 2) return false;
+    const source = this.wormholes.find((wormhole) => this.distanceFrom(pos, wormhole.pos) < radius + wormhole.radius);
+    if (!source) return false;
+    const destinations = this.wormholes.filter((wormhole) => wormhole !== source);
+    const destination = destinations[Math.floor(Math.random() * destinations.length)];
+    pos.x = destination.pos.x;
+    pos.y = destination.pos.y;
+    this.wormholeLocks.set(entityKey, destination.id);
+    this.teleportedThisStep.add(entityKey);
+    return true;
+  }
+
+  private pruneWormholeLocks(): void {
+    const activeEntities = new Set<string>();
+    for (const ship of this.ships.values()) {
+      if (ship.hp > 0) activeEntities.add(`ship:${ship.id}`);
+    }
+    for (const asteroid of this.asteroids) activeEntities.add(`asteroid:${asteroid.id}`);
+    for (const shot of this.shots) activeEntities.add(`shot:${shot.id}`);
+    for (const missile of this.missiles) activeEntities.add(`missile:${missile.id}`);
+    for (const entityKey of this.wormholeLocks.keys()) {
+      if (!activeEntities.has(entityKey)) this.wormholeLocks.delete(entityKey);
     }
   }
 
@@ -1136,17 +1329,17 @@ export class Game {
   }
 
   private boostTime(ship: Ship, dt: number): number {
-    const repeat = ship.input.boost && ship.upgrades.boostRecharge > STARTING_UPGRADE_RANK;
+    const repeat = ship.input.boost && this.shipUpgradeRank(ship, "boostRecharge") > STARTING_UPGRADE_RANK;
     if ((ship.boostPressed || repeat) && ship.boostCharge === 1) ship.boosting = true;
     ship.boostPressed = false;
     if (!ship.boosting) {
-      const recharge = upgradeValue("boostRecharge", ship.upgrades.boostRecharge) / 100;
+      const recharge = this.shipUpgradeValue(ship, "boostRecharge") / 100;
       ship.boostCharge = Math.min(1, ship.boostCharge + recharge * dt);
       if (ship.boostCharge > 1 - TIME_EPSILON) ship.boostCharge = 1;
       return 0;
     }
 
-    const duration = upgradeValue("boostDuration", ship.upgrades.boostDuration);
+    const duration = this.shipUpgradeValue(ship, "boostDuration");
     const remaining = ship.boostCharge * duration;
     const activeTime = Math.min(dt, remaining);
     ship.boostCharge = Math.max(0, (remaining - dt) / duration);
@@ -1172,7 +1365,7 @@ export class Game {
         pos: { ...pos },
         vx: Math.cos(angle) * SHOT_SPEED,
         vy: Math.sin(angle) * SHOT_SPEED,
-        damage: upgradeValue("shotDamage", s.upgrades.shotDamage),
+        damage: this.shipUpgradeValue(s, "shotDamage"),
         remaining: SHOT_LIFETIME,
       });
     }
@@ -1182,7 +1375,7 @@ export class Game {
   private move(dt: number): void {
     for (const s of this.ships.values()) {
       if (s.hp > 0) {
-        s.angle += s.input.turn * upgradeValue("handling", s.upgrades.handling) * dt;
+        s.angle += s.input.turn * this.shipUpgradeValue(s, "handling") * dt;
         const canFire = !s.weaponSwitch && !this.isInTeamBase(s);
         const trigger = (s.input.fire || s.firePressed) && canFire;
         if (!canFire || s.weapon !== "cannon") s.followUpIn = undefined;
@@ -1194,7 +1387,7 @@ export class Game {
         } else if (trigger && s.weapon === "cannon" && s.shotCooldown <= TIME_EPSILON && s.followUpIn === undefined) {
           this.fireCannon(s, s.cannonMode === "spread");
           if (s.cannonMode === "double") s.followUpIn = CANNON_DOUBLE_DELAY;
-          s.shotCooldown = 1 / upgradeValue("fireRate", s.upgrades.fireRate);
+          s.shotCooldown = 1 / this.shipUpgradeValue(s, "fireRate");
         }
       }
       s.firePressed = false;
@@ -1203,9 +1396,9 @@ export class Game {
       if (s.hp <= 0) continue;
       s.throttle = nextThrottle(s.throttle, s.input.thrust, dt);
       const boostTime = this.boostTime(s, dt);
-      const normalSpeed = upgradeValue("speed", s.upgrades.speed);
+      const normalSpeed = this.shipUpgradeValue(s, "speed");
       const previousSpeed = Math.hypot(s.vx, s.vy);
-      const engineThrust = s.input.thrust ? upgradeValue("engine", s.upgrades.engine) * s.throttle : 0;
+      const engineThrust = s.input.thrust ? this.shipUpgradeValue(s, "engine") * s.throttle : 0;
       const acceleration = engineThrust * dt + BOOST_THRUST * boostTime;
       if (acceleration > 0) {
         s.vx += Math.cos(s.angle) * acceleration;
@@ -1217,12 +1410,12 @@ export class Game {
       const speed = Math.hypot(s.vx, s.vy);
       let maxSpeed = normalSpeed;
       if (boostTime > 0) {
-        maxSpeed += upgradeValue("boostSpeed", s.upgrades.boostSpeed);
+        maxSpeed += this.shipUpgradeValue(s, "boostSpeed");
         s.boostCoasting = true;
       } else if (s.boostCoasting) {
         // Normal thrust cannot sustain the overspeed. Decay only the surplus above the normal cap.
         const surplus = Math.min(speed, previousSpeed) - normalSpeed;
-        const duration = upgradeValue("boostDuration", s.upgrades.boostDuration);
+        const duration = this.shipUpgradeValue(s, "boostDuration");
         const remaining = surplus * Math.exp(-BOOST_SPEED_DECAY * STOCK_BOOST_DURATION / duration * dt);
         s.boostCoasting = remaining > 1;
         if (s.boostCoasting) maxSpeed += remaining;
@@ -1234,6 +1427,12 @@ export class Game {
       moveAgainstBases(s, s, SHIP_RADIUS, s.vx * dt, s.vy * dt, s.team, this.barriers(), this.worldSize);
       this.resolveAsteroidCollisions(s, boostTime > 0);
       this.resolveUpgradePickups(s);
+      if (s.hp > 0) {
+        const pos = { x: s.x, y: s.y };
+        this.teleportAtWormhole(`ship:${s.id}`, pos, SHIP_RADIUS);
+        s.x = pos.x;
+        s.y = pos.y;
+      }
     }
   }
 
@@ -1258,7 +1457,7 @@ export class Game {
       const relativeVy = ship.vy - asteroid.vy;
       const closingSpeed = relativeVx * dx + relativeVy * dy;
       const breaksRock = boosting && !asteroid.indomitable &&
-        ship.upgrades.boostSpeed > STARTING_UPGRADE_RANK &&
+        this.shipUpgradeRank(ship, "boostSpeed") > STARTING_UPGRADE_RANK &&
         closingSpeed <= -ROCK_RAM_SPEED && ship.vx * dx + ship.vy * dy <= -ROCK_RAM_SPEED;
       if (closingSpeed < 0) {
         const restitution = asteroid.indomitable ? IAO_RESTITUTION : 0.6;
@@ -1397,7 +1596,7 @@ export class Game {
       ship.vy = 0;
       ship.angle = angle ?? Math.random() * Math.PI * 2;
       ship.hp = ship.maxHp;
-      ship.armor = MAX_ARMOR;
+      ship.armor = ship.maxArmor;
       ship.armorThreshold = ARMOR_THRESHOLD;
       ship.boostCharge = 1;
       return;
@@ -1431,9 +1630,11 @@ export class Game {
           hp: Math.ceil(s.hp),
           maxHp: s.maxHp,
           armor: s.armor,
+          maxArmor: s.maxArmor,
           armorThreshold: s.armor > 0 ? s.armorThreshold : 0,
           throttle: s.throttle,
           boosting: s.boosting,
+          ...(this.teleportedThisStep.has(`ship:${s.id}`) && { teleported: true }),
         });
       }
     }
@@ -1458,6 +1659,7 @@ export class Game {
         radius,
         angle,
         indomitable,
+        ...(this.teleportedThisStep.has(`asteroid:${id}`) && { teleported: true }),
       }));
   }
 
@@ -1473,6 +1675,20 @@ export class Game {
           Math.abs(wrapDelta(drop.pos.y - viewer.y, this.worldSize)) <= half + drop.radius,
       )
       .map((drop) => ({ ...drop, pos: { ...drop.pos } }));
+  }
+
+  /** Wormholes within the viewer's (wrapped) viewport plus a margin. */
+  wormholesFor(viewerId: string): WormholeState[] {
+    const viewer = this.ships.get(viewerId);
+    if (!viewer) return [];
+    const half = VIEW_SIZE / 2 + INTEREST_MARGIN;
+    return this.wormholes
+      .filter(
+        (wormhole) =>
+          Math.abs(wrapDelta(wormhole.pos.x - viewer.x, this.worldSize)) <= half + wormhole.radius &&
+          Math.abs(wrapDelta(wormhole.pos.y - viewer.y, this.worldSize)) <= half + wormhole.radius,
+      )
+      .map((wormhole) => ({ ...wormhole, pos: { ...wormhole.pos } }));
   }
 
   /** Explosions in progress whose blast is within the viewer's (wrapped) viewport plus a margin. */
@@ -1512,7 +1728,12 @@ export class Game {
         Math.abs(wrapDelta(pos.x - viewer.x, this.worldSize)) <= half &&
         Math.abs(wrapDelta(pos.y - viewer.y, this.worldSize)) <= half,
       )
-      .map(({ id, pos, angle }) => ({ id, pos: { ...pos }, angle }));
+      .map(({ id, pos, angle }) => ({
+        id,
+        pos: { ...pos },
+        angle,
+        ...(this.teleportedThisStep.has(`missile:${id}`) && { teleported: true }),
+      }));
   }
 
   /** Beams starting close enough to the viewer to cross their viewport. */
@@ -1545,7 +1766,11 @@ export class Game {
         Math.abs(wrapDelta(pos.x - viewer.x, this.worldSize)) <= half &&
         Math.abs(wrapDelta(pos.y - viewer.y, this.worldSize)) <= half,
       )
-      .map(({ id, pos }) => ({ id, pos: { ...pos } }));
+      .map(({ id, pos }) => ({
+        id,
+        pos: { ...pos },
+        ...(this.teleportedThisStep.has(`shot:${id}`) && { teleported: true }),
+      }));
   }
 
   private teamBase(team: TeamColor): Base {
