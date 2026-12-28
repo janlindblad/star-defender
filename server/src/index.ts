@@ -37,6 +37,13 @@ function send(ws: WebSocket, msg: ServerMessage): void {
   ws.send(JSON.stringify(msg));
 }
 
+function broadcastTeams(): void {
+  const msg = JSON.stringify({ type: "teams", counts: game.teamCounts() } satisfies ServerMessage);
+  for (const ws of wss.clients) {
+    if (ws.readyState === ws.OPEN) ws.send(msg);
+  }
+}
+
 function parseMessage(data: unknown): ClientMessage | undefined {
   let msg: any;
   try {
@@ -60,6 +67,7 @@ function parseMessage(data: unknown): ClientMessage | undefined {
 
 wss.on("connection", (ws) => {
   const id = randomUUID();
+  send(ws, { type: "teams", counts: game.teamCounts() });
 
   ws.on("message", (data) => {
     const msg = parseMessage(data);
@@ -70,6 +78,7 @@ wss.on("connection", (ws) => {
       game.addShip(id, name, {}, msg.team);
       players.set(id, ws);
       send(ws, { type: "welcome", id });
+      broadcastTeams();
       console.log(`${name} (${id}) joined; ${game.playerCount} online`);
     } else if (players.has(id)) {
       const input: InputState = { thrust: msg.thrust, turn: msg.turn, fire: msg.fire };
@@ -80,6 +89,7 @@ wss.on("connection", (ws) => {
   ws.on("close", () => {
     if (players.delete(id)) {
       game.removeShip(id);
+      broadcastTeams();
       console.log(`${id} left; ${game.playerCount} online`);
     }
   });
