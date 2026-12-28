@@ -69,6 +69,7 @@ function parseMessage(data: unknown): ClientMessage | undefined {
     msg?.type === "input" &&
     typeof msg.thrust === "boolean" &&
     typeof msg.fire === "boolean" &&
+    (msg.boost === undefined || typeof msg.boost === "boolean") &&
     (msg.aimOffset === undefined ||
       (typeof msg.aimOffset === "number" && Math.abs(msg.aimOffset) <= Math.PI)) &&
     (msg.turn === -1 || msg.turn === 0 || msg.turn === 1) &&
@@ -79,6 +80,7 @@ function parseMessage(data: unknown): ClientMessage | undefined {
       thrust: msg.thrust,
       turn: msg.turn,
       fire: msg.fire,
+      boost: msg.boost,
       aimOffset: msg.aimOffset,
       steer: msg.steer,
     };
@@ -126,8 +128,8 @@ wss.on("connection", (ws) => {
           : { type: "weapon-result", weapon: msg.weapon, success: true },
       );
     } else if (msg.type === "input" && players.has(id)) {
-      const { thrust, turn, fire, aimOffset, steer } = msg;
-      const input: InputState = { thrust, turn, fire, aimOffset, steer, boost: msg.boost === true };
+      const { thrust, turn, fire, boost, aimOffset, steer } = msg;
+      const input: InputState = { thrust, turn, fire, boost, aimOffset, steer };
       game.setInput(id, input);
     }
   });

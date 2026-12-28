@@ -13,7 +13,7 @@ const CONTROLS: ControlSpec[] = [
   { action: "left", label: "◀", title: "Turn left (A / ←)" },
   { action: "fire", label: "FIRE", title: "Fire (Space)" },
   { action: "right", label: "▶", title: "Turn right (D / →)" },
-  { action: "boost", label: "BOOST", title: "Boost (Shift)" },
+  { action: "boost", label: "BOOST", title: "Boost (S / ↓)" },
 ];
 
 /**

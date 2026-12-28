@@ -55,6 +55,8 @@ import { circleHitTime, impactDamage, moveAgainstBases } from "./collision";
 
 const DRAG = 0.4; // fraction of velocity lost per second
 const BOOST_THRUST = 3000; // units/s^2, independent of normal engine throttle
+const BOOST_SPEED_DECAY = 8; // additional decay per second of stock boost overspeed
+const STOCK_BOOST_DURATION = upgradeValue("boostDuration", STARTING_UPGRADE_RANK);
 const ROCK_RAM_SPEED = 600; // minimum normal speed of both the ship and the impact
 const ASTEROID_AREA_PER_OBJECT = 500 * 500;
 const ASTEROID_COUNT_VARIATION = 0.2;
@@ -128,6 +130,7 @@ interface Ship {
   throttle: number;
   boostCharge: number;
   boosting: boolean;
+  boostCoasting: boolean;
   boostPressed: boolean;
   upgrades: UpgradeRanks;
   /** Seconds until respawn while destroyed (hp is 0), otherwise 0. */
@@ -241,6 +244,7 @@ export class Game {
       throttle: 0,
       boostCharge: 0,
       boosting: false,
+      boostCoasting: false,
       boostPressed: false,
       upgrades,
       respawnTimer: 0,
@@ -801,7 +805,8 @@ export class Game {
   }
 
   private boostTime(ship: Ship, dt: number): number {
-    if (ship.boostPressed && ship.boostCharge === 1) ship.boosting = true;
+    const repeat = ship.input.boost && ship.upgrades.boostRecharge > STARTING_UPGRADE_RANK;
+    if ((ship.boostPressed || repeat) && ship.boostCharge === 1) ship.boosting = true;
     ship.boostPressed = false;
     if (!ship.boosting) {
       const recharge = upgradeValue("boostRecharge", ship.upgrades.boostRecharge) / 100;
@@ -853,6 +858,8 @@ export class Game {
       if (s.hp <= 0) continue;
       s.throttle = nextThrottle(s.throttle, s.input.thrust, dt);
       const boostTime = this.boostTime(s, dt);
+      const normalSpeed = upgradeValue("speed", s.upgrades.speed);
+      const previousSpeed = Math.hypot(s.vx, s.vy);
       const engineThrust = s.input.thrust ? upgradeValue("engine", s.upgrades.engine) * s.throttle : 0;
       const acceleration = engineThrust * dt + BOOST_THRUST * boostTime;
       if (acceleration > 0) {
@@ -863,8 +870,18 @@ export class Game {
       s.vx *= drag;
       s.vy *= drag;
       const speed = Math.hypot(s.vx, s.vy);
-      const maxSpeed = upgradeValue("speed", s.upgrades.speed) +
-        (boostTime > 0 ? upgradeValue("boostSpeed", s.upgrades.boostSpeed) : 0);
+      let maxSpeed = normalSpeed;
+      if (boostTime > 0) {
+        maxSpeed += upgradeValue("boostSpeed", s.upgrades.boostSpeed);
+        s.boostCoasting = true;
+      } else if (s.boostCoasting) {
+        // Normal thrust cannot sustain the overspeed. Decay only the surplus above the normal cap.
+        const surplus = Math.min(speed, previousSpeed) - normalSpeed;
+        const duration = upgradeValue("boostDuration", s.upgrades.boostDuration);
+        const remaining = surplus * Math.exp(-BOOST_SPEED_DECAY * STOCK_BOOST_DURATION / duration * dt);
+        s.boostCoasting = remaining > 1;
+        if (s.boostCoasting) maxSpeed += remaining;
+      }
       if (speed > maxSpeed) {
         s.vx *= maxSpeed / speed;
         s.vy *= maxSpeed / speed;
@@ -1008,6 +1025,7 @@ export class Game {
       ship.throttle = 0;
       ship.boostCharge = 0;
       ship.boosting = false;
+      ship.boostCoasting = false;
       ship.boostPressed = false;
       ship.vx = 0;
       ship.vy = 0;
@@ -1063,7 +1081,8 @@ export class Game {
           maxHp: s.maxHp,
           armor: s.armor,
           armorThreshold: s.armor > 0 ? s.armorThreshold : 0,
-          throttle: s.boosting ? 1 : s.throttle,
+          throttle: s.throttle,
+          boosting: s.boosting,
         });
       }
     }

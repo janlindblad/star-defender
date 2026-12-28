@@ -28,8 +28,10 @@ Aim follows the direction of the flick, not the cursor position, then keeps that
 Tap **Z / J** to nudge counterclockwise or **X / K** to nudge clockwise by 2°; hold to keep rotating and steer
 a missile in flight. Press **C / L** to realign the turrets with the hull.
 **Lock pointer** lets you aim past the edges of the screen; **Esc** releases it.
-Press either **Shift** key (or tap **Boost**) for a forward burst, even without holding thrust. Stock boosters last
-0.75 s and take 5 s to recharge after a burst. Wait for **Ready**, then press again; holding the button does not repeat.
+Press **S** or **↓** (or tap **Boost**) for a forward burst, even without holding thrust. Stock boosters last
+0.75 s and take 5 s to recharge after a burst. The HUD and a longer engine trail show when the boost is active.
+Extra speed falls away quickly after the burst. **Boost duration** extends the burst and slows that falloff.
+**Boost recharge** refills charge faster and, above the starting rank, lets you hold Boost to burst again as soon as it refills.
 The on-screen flight buttons support thrust, boosting, turning, firing, rotating turrets and steering missiles on touch devices.
 Use any mix of keyboard, mouse and buttons; several fingers can hold different buttons at once.
 Open several browser tabs to see multiple players in the same world.
