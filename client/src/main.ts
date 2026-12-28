@@ -19,10 +19,12 @@ import {
 } from "@star-defender/shared";
 import { TurretAim } from "./aim";
 import { HoldTracker } from "./hold-tracker";
+import { watchLayout } from "./layout";
 import { Renderer, hpColor } from "./render";
 import { mountTouchControls, showHeldControls } from "./touch-controls";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
+watchLayout(document.getElementById("app") as HTMLElement);
 const loginEl = document.getElementById("login") as HTMLDivElement;
 const form = document.getElementById("login-form") as HTMLFormElement;
 const nameInput = document.getElementById("name") as HTMLInputElement;
