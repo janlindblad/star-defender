@@ -77,7 +77,7 @@ highlighted in amber while switching, then turns green when active.
   inside from blasts outside. You carry 10.
 
 Nothing can be fired inside your own base. While there, your hull is repaired at 10% per second and your missiles are restocked.
-Skillpoints are not earned during play yet.
+Capturing enemy energy cores awards skill points to the team's current players.
 Destroying an ordinary asteroid with a shot awards one asteroid point to the shooter; splitting one does not.
 An asteroid has a 20% chance to produce a drop when destroyed. In 5% of those cases, another IAO appears immediately
 at the destroyed asteroid; otherwise, it leaves a rotating upgrade pickup. Collecting a pickup lowers one random
@@ -88,6 +88,16 @@ threshold of 10, which falls by 10% per penetrating hit like ship armor. Enemies
 the shield falls, and pass through the station when its armor is gone. The base remains usable.
 Each station has four cannons: each targets its closest visible enemy and fires once per second, at standard bullet
 speed with twice a starting player's bullet damage. The station's docking bays remain visual only.
+
+Every base has an indestructible energy core. After breaching an enemy shield and armor, approach a core and press
+**E** at the **Tow (E)** prompt. Tow it into your own base and press **E** at **Deposit (E)**. A base without its own
+core cannot fire its cannons or spawn players. A destroyed or disconnected towing ship drops the core at its location;
+any team can tow it. Returning your own core restores your shield and armor.
+
+Each enemy core deposited grants 10 skill points to each player currently on the team, once per core per team. While
+it remains deposited, it adds 20% each to maximum shield, maximum armor, and cannon damage; these bonuses stack.
+Deposited cores can be stolen again once the host base is breached, removing their bonuses. A bonus does not restore
+an already-destroyed shield or armor.
 To change colors, use **Return to lobby** and launch again. The server status page at
 `http://localhost:8080/` can create and copy a join link for any team; a `?team=blue`
 parameter on a client URL selects that team over your saved choice (use `&team=blue` if the URL already has parameters).
@@ -110,7 +120,7 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   its radius and half its velocity. It continually faces the closest living player, but only retargets its velocity
   toward that player after other collisions or when shot.
 - Shots are solid dots that travel for up to three seconds. Enemy ships and hostile base defenses take damage,
-  while teammates, hostile base shields, and the IAO stop shots without taking damage. Ordinary asteroids split into
+  while teammates and the IAO stop shots without taking damage. Ordinary asteroids split into
   two fragments
   90° apart until they are too small to split again. Once the last piece is destroyed, the original
   asteroid respawns at a clear point in a fixed pattern away from all team bases.

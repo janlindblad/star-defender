@@ -19,6 +19,7 @@ import {
   type WeaponType,
 } from "@star-defender/shared";
 import { TurretAim } from "./aim";
+import { canInteractWithCore } from "./core";
 import { HoldTracker } from "./hold-tracker";
 import { watchLayout } from "./layout";
 import { Renderer, hpColor } from "./render";
@@ -265,6 +266,22 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.code === "Escape" && upgradeMenuOpen) {
     setUpgradeMenuOpen(false);
+    return;
+  }
+  if (e.code === "KeyE") {
+    const editable = e.target instanceof HTMLElement &&
+      !!e.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+    if (canInteractWithCore({
+      playing: !!myId && ws?.readyState === WebSocket.OPEN,
+      overlayOpen: upgradeMenuOpen || infoRight.classList.contains("open"),
+      repeat: e.repeat,
+      modified: e.ctrlKey || e.altKey || e.metaKey,
+      editable,
+    })) {
+      e.preventDefault();
+      const msg: ClientMessage = { type: "core-interact" };
+      ws!.send(JSON.stringify(msg));
+    }
     return;
   }
   if (e.code === "KeyB" && myId && playerProgression?.inBase) {
@@ -546,6 +563,8 @@ function connect(): void {
       showWeapon(msg.player, !!me && me.hp > 0);
       renderer.playerCount = msg.ships.length;
       renderer.respawnIn = msg.respawnIn;
+      renderer.basePowered = msg.bases?.find((base) => base.team === me?.team)?.powered;
+      renderer.coreAction = msg.coreAction;
       // A server that predates explosions omits the field.
       renderer.pushSnapshot(
         msg.ships,
@@ -558,6 +577,7 @@ function connect(): void {
         msg.missiles ?? [],
         msg.beams ?? [],
         msg.bases ?? [],
+        msg.cores ?? [],
       );
       updateUpgradeMenu(msg.player, me?.boosting === true);
     } else if (msg.type === "upgrade-result") {
