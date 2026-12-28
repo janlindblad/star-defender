@@ -13,9 +13,9 @@
       <stop offset="1" stop-color="#35445B"/>
     </linearGradient>
     <linearGradient id="teamArmor" x1="0" y1="0" x2="0" y2="1">
-      <stop stop-color="var(--team-color, #35D1FF)"/>
-      <stop offset=".48" stop-color="var(--team-color, #35D1FF)"/>
-      <stop offset="1" stop-color="var(--team-color, #35D1FF)"/>
+      <stop stop-color="color-mix(in srgb, var(--team-color, #35D1FF) 68%, #A4A9AE)"/>
+      <stop offset=".48" stop-color="color-mix(in srgb, var(--team-color, #35D1FF) 68%, #858B91)"/>
+      <stop offset="1" stop-color="color-mix(in srgb, var(--team-color, #35D1FF) 68%, #4A5056)"/>
     </linearGradient>
     <linearGradient id="blueSteel" x1="0" y1="0" x2="0" y2="1">
       <stop stop-color="#B3D8ED"/>
@@ -89,8 +89,8 @@
     <path d="M148 70 245 45l86 19-16 31-167 15zM148 136l97 25 86-19-16-31-167-15z" class="team-plate" stroke="#9CB0C4" stroke-opacity=".6"/>
     <path d="m193 74 42-19 57 13-27 21zM193 132l42 19 57-13-27-21z" class="team-plate"/>
     <path d="m247 79 82-33 86 13-43 35zM247 127l82 33 86-13-43-35z" class="team-plate" stroke="#7D94AA" stroke-opacity=".75"/>
-    <path d="M105 64 135 50 219 59 258 72v17l-39 13-84 10-30-14zM105 150 135 164 219 155l39-13v-17l-39-13-84-10-30 14z" class="team-plate" stroke="#A7B8C8" stroke-opacity=".8" stroke-width="2"/>
-    <path d="M135 56 216 64l28 10v12l-28 9-81 9-20-10V66zM135 158l81-8 28-10v-12l-28-9-81-9-20 10v28z" class="team-plate" stroke="#879BAE" stroke-opacity=".65"/>
+    <path d="M105 64 135 50 219 59 258 72v17l-39 13-84 10-30-14zM105 150 135 164 219 155l39-13v-17l-39-13-84-10-30 14z" fill="#283A50" stroke="#A7B8C8" stroke-opacity=".8" stroke-width="2"/>
+    <path d="M135 56 216 64l28 10v12l-28 9-81 9-20-10V66zM135 158l81-8 28-10v-12l-28-9-81-9-20 10v28z" fill="#53697F" stroke="#879BAE" stroke-opacity=".65"/>
     <path d="M107 67h15v19h-15zM107 127h15v19h-15z" fill="#111D2A" stroke="#BBC9D6" stroke-width="2"/>
     <ellipse cx="109" cy="76.5" rx="5" ry="6.5" fill="url(#glowBlue)"/>
     <ellipse cx="109" cy="136.5" rx="5" ry="6.5" fill="url(#glowBlue)"/>
