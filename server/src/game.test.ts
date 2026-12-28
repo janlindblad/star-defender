@@ -59,14 +59,15 @@ test("held fire follows the upgraded rate, wraps into nearby snapshots, and expi
 test("turn input updates the ship heading once before firing", () => {
   const game = new Game();
   clearAsteroids(game);
-  game.addShip("a", "A", { x: 1000, y: 1000, angle: 0 }, "red");
+  // Far from every team base: a hostile shield would absorb the shot (and push the ship out).
+  game.addShip("a", "A", { x: 2048, y: 2048, angle: 0 }, "red");
   game.setInput("a", { thrust: false, turn: 1, fire: true });
 
   game.step(1 / 30);
 
   const ship = game["ships"].get("a")!;
   assert.ok(Math.abs(ship.angle - 2.625 / 30) < 1e-9);
-  assert.ok(game.shotsFor("a")[0].pos.y > 1000);
+  assert.ok(game.shotsFor("a")[0].pos.y > 2048);
 });
 
 test("shots stop at the first ship, damaging opponents but not teammates", () => {
@@ -230,14 +231,14 @@ test("players start at rank ten and spend skillpoints on uncapped upgrades in th
   assert.equal(ship.maxHp, 105);
   assert.equal(ship.hp, 105);
   assert.equal(game.progressionFor("pilot")?.skillPoints, 0);
-  assert.equal(game.progressionFor("pilot")?.upgrades.hull, 11);
+  assert.equal(game.progressionFor("pilot")?.upgrades.hull, 16, "rank 10 plus six upgrades");
   assert.equal(game.upgrade("pilot", "hull"), "no-points");
 });
 
 test("shot damage and fire rate upgrades affect shots", () => {
   const game = new Game();
   clearAsteroids(game);
-  game.addShip("pilot", "Pilot", {}, "red");
+  game.addShip("pilot", "Pilot", { angle: 0 }, "red");
   game.addShip("target", "Target", { x: redBase.x + 300, y: redBase.y }, "blue");
   assert.equal(game.upgrade("pilot", "shotDamage"), undefined);
   game.setInput("pilot", firing);
@@ -246,7 +247,7 @@ test("shot damage and fire rate upgrades affect shots", () => {
 
   const rapid = new Game();
   clearAsteroids(rapid);
-  rapid.addShip("pilot", "Pilot", {}, "red");
+  rapid.addShip("pilot", "Pilot", { angle: 0 }, "red");
   assert.equal(rapid.upgrade("pilot", "fireRate"), undefined);
   rapid.setInput("pilot", firing);
   rapid.step(0.6);
