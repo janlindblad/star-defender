@@ -61,6 +61,7 @@ function interpolateAsteroid(a: AsteroidState, b: AsteroidState, t: number): Ast
   return {
     id: b.id,
     radius: b.radius,
+    indomitable: b.indomitable,
     pos: {
       x: wrap(a.pos.x + wrapDelta(b.pos.x - a.pos.x, WORLD_WIDTH) * t, WORLD_WIDTH),
       y: wrap(a.pos.y + wrapDelta(b.pos.y - a.pos.y, WORLD_HEIGHT) * t, WORLD_HEIGHT),
@@ -161,9 +162,28 @@ export class Renderer {
     const cam = me.pos;
     this.drawBackground(cam.x, cam.y);
     this.drawTeamBases(cam.x, cam.y);
+    if (this.debug) {
+      const iao = asteroids.find((asteroid) => asteroid.indomitable);
+      if (iao) this.drawDebugLineToIao(iao, cam.x, cam.y);
+    }
     for (const asteroid of asteroids) this.drawAsteroid(asteroid, cam.x, cam.y);
     for (const s of ships) this.drawShip(s, cam.x, cam.y);
     this.drawHud(me);
+  }
+
+  private drawDebugLineToIao(iao: AsteroidState, camX: number, camY: number): void {
+    const { ctx } = this;
+    const x = wrapDelta(iao.pos.x - camX, WORLD_WIDTH);
+    const y = wrapDelta(iao.pos.y - camY, WORLD_HEIGHT);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(x, y);
+    ctx.strokeStyle = "rgba(255, 209, 102, 0.8)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawTeamBases(camX: number, camY: number): void {
@@ -290,12 +310,22 @@ export class Renderer {
       else ctx.lineTo(px, py);
     }
     ctx.closePath();
-    ctx.fillStyle = "#35404d";
-    ctx.strokeStyle = "#9ba9b8";
+    ctx.fillStyle = asteroid.indomitable ? "#705327" : "#35404d";
+    ctx.strokeStyle = asteroid.indomitable ? "#ffd166" : "#9ba9b8";
     ctx.lineWidth = 2;
+    if (asteroid.indomitable) {
+      ctx.shadowColor = "#ffb52e";
+      ctx.shadowBlur = 18;
+    }
     ctx.fill();
     ctx.stroke();
     ctx.restore();
+    if (asteroid.indomitable) {
+      ctx.fillStyle = "#ffd166";
+      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("IAO", x, y - asteroid.radius - 8);
+    }
   }
 
   private drawHud(me: ShipState): void {

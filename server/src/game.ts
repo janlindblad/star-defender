@@ -23,7 +23,9 @@ const MAX_SPEED = 500; // units/s
 const ASTEROID_AREA_PER_OBJECT = 300 * 300;
 const ASTEROID_COUNT_VARIATION = 0.2;
 const ASTEROID_MAX_SPEED = 24;
+const IAO_SPEED = 180;
 const ASTEROID_RESTITUTION = 1;
+const IAO_RESTITUTION = 0.2;
 /** Extra margin beyond the viewport within which other ships are still sent. */
 const INTEREST_MARGIN = 150;
 
@@ -78,7 +80,8 @@ export class Game {
       averageCount * (1 - ASTEROID_COUNT_VARIATION + Math.random() * ASTEROID_COUNT_VARIATION * 2),
     );
     this.asteroids = Array.from({ length: count }, (_, i) => {
-      const speed = Math.random() < 0.5 ? 0 : Math.random() * ASTEROID_MAX_SPEED;
+      const indomitable = i === 0;
+      const speed = indomitable ? IAO_SPEED : Math.random() < 0.5 ? 0 : Math.random() * ASTEROID_MAX_SPEED;
       const direction = Math.random() * Math.PI * 2;
       const radius = 28 + Math.random() * 42;
       let pos: Vec2;
@@ -86,10 +89,11 @@ export class Game {
         pos = { x: Math.random() * WORLD_WIDTH, y: Math.random() * WORLD_HEIGHT };
       } while (TEAM_BASES.some((base) => distanceFrom(pos, base) < TEAM_BASE_RADIUS + radius));
       return {
-        id: `asteroid-${i}`,
+        id: indomitable ? "iao" : `asteroid-${i}`,
         pos,
         radius,
         angle: Math.random() * Math.PI * 2,
+        indomitable,
         vx: Math.cos(direction) * speed,
         vy: Math.sin(direction) * speed,
         rotationSpeed: (Math.random() < 0.5 ? -1 : 1) * (0.15 + Math.random() * 0.6),
@@ -188,7 +192,15 @@ export class Game {
         const push = (minDistance - distance) / 2;
 
         const approach = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-        if (approach < 0) {
+        if (approach < 0 && a.indomitable) {
+          const impulse = -(1 + IAO_RESTITUTION) * approach;
+          b.vx += impulse * nx;
+          b.vy += impulse * ny;
+        } else if (approach < 0 && b.indomitable) {
+          const impulse = -(1 + IAO_RESTITUTION) * approach;
+          a.vx -= impulse * nx;
+          a.vy -= impulse * ny;
+        } else if (approach < 0) {
           const impulse = (-(1 + ASTEROID_RESTITUTION) * approach) / 2;
           a.vx -= impulse * nx;
           a.vy -= impulse * ny;
@@ -243,9 +255,10 @@ export class Game {
       const relativeVy = ship.vy - asteroid.vy;
       const closingSpeed = relativeVx * dx + relativeVy * dy;
       if (closingSpeed < 0) {
-        const rebound = 1.6 * closingSpeed;
-        ship.vx -= rebound * dx;
-        ship.vy -= rebound * dy;
+        const restitution = asteroid.indomitable ? IAO_RESTITUTION : 0.6;
+        const impulse = -(1 + restitution) * closingSpeed;
+        ship.vx += impulse * dx;
+        ship.vy += impulse * dy;
         this.damage(ship, contactAngle(ship, -dx, -dy), -closingSpeed);
       }
       const push = minDistance - distance;
@@ -360,10 +373,17 @@ export class Game {
     return this.asteroids
       .filter(
         (asteroid) =>
+          asteroid.indomitable ||
           Math.abs(wrapDelta(asteroid.pos.x - viewer.x, WORLD_WIDTH)) <= half + asteroid.radius &&
           Math.abs(wrapDelta(asteroid.pos.y - viewer.y, WORLD_HEIGHT)) <= half + asteroid.radius,
       )
-      .map(({ id, pos, radius, angle }) => ({ id, pos: { ...pos }, radius, angle }));
+      .map(({ id, pos, radius, angle, indomitable }) => ({
+        id,
+        pos: { ...pos },
+        radius,
+        angle,
+        indomitable,
+      }));
   }
 }
 

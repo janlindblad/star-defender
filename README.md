@@ -41,6 +41,9 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   players' inputs and sends each player only the ships within their viewport (plus a margin), measured across the seam.
 - The arena contains roughly one randomly placed asteroid per 300×300 world-unit area (about 182 total). They rotate,
   drift slowly or remain stationary, and physically push ships back on collision.
+- One asteroid is the fast, indomitable IAO. It keeps its speed through collisions and collides with ships and
+  asteroids at a 0.2 restitution coefficient.
+- Add `?debug` to the client URL to show the timing diagnostics and a line from your ship to the IAO.
 - The client ([`client/src/render.ts`](./client/src/render.ts)) shows a fixed square 900×900 viewport centered on the
   player's own ship, renders nearby asteroids, and interpolates between server snapshots. Shared constants and wrap math
   live in [`shared/src/world.ts`](./shared/src/world.ts).
