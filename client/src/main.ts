@@ -2,13 +2,17 @@ import {
   BASE_ARMOR_MAX,
   BASE_SHIELD_MAX,
   SERVER_PORT,
+  CANNON_MODES,
+  CANNON_MODE_LABELS,
   DEFAULT_TEAM,
   MAX_ARMOR,
   MISSILE_CAPACITY,
   TEAM_COLORS,
   UPGRADE_DEFINITIONS,
+  UPGRADE_MAX_RANKS,
   WEAPON_DEFINITIONS,
   WEAPON_SLOTS,
+  isCannonMode,
   isTeamColor,
   isUpgradeAttribute,
   upgradeValue,
@@ -24,6 +28,7 @@ import {
 import { TurretAim } from "./aim";
 import { canInteractWithCore } from "./core";
 import { BaseAlertTracker, baseBearing } from "./base-status";
+import { GameAudio } from "./audio";
 import { HoldTracker } from "./hold-tracker";
 import { watchLayout } from "./layout";
 import { Renderer, hpColor } from "./render";
@@ -55,6 +60,11 @@ const infoTeam = document.getElementById("info-team") as HTMLElement;
 const infoHp = document.getElementById("info-hp") as HTMLElement;
 const infoPoints = document.getElementById("info-points") as HTMLElement;
 const infoWeapon = document.getElementById("info-weapon") as HTMLElement;
+const cannonModeControl = document.getElementById("cannon-mode-control") as HTMLLabelElement;
+const cannonMode = document.getElementById("cannon-mode") as HTMLSelectElement;
+const muteButton = document.getElementById("mute") as HTMLButtonElement;
+const audio = new GameAudio();
+for (const mode of CANNON_MODES) cannonMode.add(new Option(CANNON_MODE_LABELS[mode], mode));
 const infoBoost = document.getElementById("info-boost") as HTMLElement;
 const infoAsteroidPoints = document.getElementById("info-asteroid-points") as HTMLElement;
 const hpBar = document.getElementById("hp-bar") as HTMLElement;
@@ -301,6 +311,7 @@ window.addEventListener("keydown", (e) => {
     }
     return;
   }
+  if (e.target instanceof HTMLSelectElement) return;
   if (e.code === "KeyB" && myId && playerProgression?.inBase) {
     e.preventDefault();
     if (!e.repeat) setUpgradeMenuOpen(!upgradeMenuOpen);
@@ -406,6 +417,7 @@ function showLogin(message: string): void {
   aim.reset();
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   renderer.reset();
+  audio.stopLaser();
   statusEl.textContent = message;
   loginEl.classList.remove("hidden");
   leaveButton.classList.add("hidden");
@@ -497,6 +509,14 @@ function showBaseInfo(me: ShipState | undefined, bases: BaseState[], nowMs: numb
 
 function showWeapon(progress: PlayerProgression | undefined, alive: boolean): void {
   const pending = progress?.pendingWeapon;
+  const pattern = progress?.upgrades.cannonPattern ?? 0;
+  cannonModeControl.classList.toggle("hidden", !progress || pattern === 0);
+  cannonMode.disabled = !alive;
+  for (let i = 0; i < cannonMode.options.length; i++) {
+    cannonMode.options[i].disabled = i > pattern;
+  }
+  const mode = progress?.cannonMode ?? "single";
+  if (cannonMode.value !== mode) cannonMode.value = mode;
   for (const { weapon, button } of weaponButtons) {
     button.disabled = !alive;
     button.setAttribute("aria-pressed", String(alive && !pending && progress?.weapon === weapon));
@@ -510,7 +530,8 @@ function showWeapon(progress: PlayerProgression | undefined, alive: boolean): vo
   } else {
     const label = WEAPON_DEFINITIONS[progress.weapon].label;
     const ammo = progress.weapon === "missile" ? ` ${progress.missiles}/${MISSILE_CAPACITY}` : "";
-    status = `${label}${ammo}${progress.inBase ? " (offline)" : ""}`;
+    const activePattern = progress.weapon === "cannon" && mode !== "single" ? `: ${CANNON_MODE_LABELS[mode]}` : "";
+    status = `${label}${ammo}${activePattern}${progress.inBase ? " (offline)" : ""}`;
   }
   if (infoWeapon.textContent !== status) infoWeapon.textContent = status;
 }
@@ -530,18 +551,35 @@ function updateUpgradeMenu(progress: PlayerProgression, boosting: boolean): void
     const rank = progress.upgrades[key];
     const value = upgradeValue(key, rank);
     const valueText = Number(value.toFixed(2)).toString();
+    const maxed = rank >= (UPGRADE_MAX_RANKS[key] ?? Infinity);
     const row = document.querySelector<HTMLElement>(`[data-upgrade-row="${key}"]`)!;
     row.querySelector("strong")!.textContent = definition.label;
     row.querySelector<HTMLElement>(".upgrade-description")!.textContent = definition.description;
-    row.querySelector<HTMLElement>(".upgrade-value")!.textContent = `${valueText} ${definition.unit}`;
+    row.querySelector<HTMLElement>(".upgrade-value")!.textContent = key === "cannonPattern"
+      ? CANNON_MODE_LABELS[CANNON_MODES[rank]]
+      : `${valueText} ${definition.unit}`;
     row.querySelector<HTMLElement>(".upgrade-rank")!.textContent = `Rank ${rank}`;
     const button = row.querySelector<HTMLButtonElement>("button")!;
-    button.disabled = !progress.inBase || progress.skillPoints < 1;
-    button.textContent = "Upgrade (1 point)";
+    button.disabled = !progress.inBase || progress.skillPoints < 1 || maxed;
+    button.textContent = maxed ? "Max rank" : key === "cannonPattern"
+      ? `Unlock ${CANNON_MODE_LABELS[CANNON_MODES[rank + 1]]} (1 point)`
+      : "Upgrade (1 point)";
     const refundButton = row.querySelector<HTMLButtonElement>("[data-refund]")!;
     refundButton.disabled = !progress.inBase || rank === 0;
   }
 }
+
+cannonMode.addEventListener("change", () => {
+  const mode = cannonMode.value;
+  if (!ws || ws.readyState !== WebSocket.OPEN || !isCannonMode(mode)) return;
+  const msg: ClientMessage = { type: "cannon-mode", mode };
+  ws.send(JSON.stringify(msg));
+});
+muteButton.addEventListener("click", () => {
+  const muted = muteButton.getAttribute("aria-pressed") !== "true";
+  muteButton.setAttribute("aria-pressed", String(muted));
+  audio.setMuted(muted);
+});
 
 upgradeToggle.addEventListener("click", () => setUpgradeMenuOpen(!upgradeMenuOpen));
 document.getElementById("upgrade-close")!.addEventListener("click", () => setUpgradeMenuOpen(false));
@@ -572,6 +610,7 @@ leaveButton.addEventListener("click", () => {
 form.addEventListener("submit", (e) => {
   e.preventDefault();
   if (pendingJoin || myId) return;
+  audio.unlock();
   pendingJoin = { type: "join", name: nameInput.value, team: selectedTeam };
   savePreference(NAME_KEY, pendingJoin.name);
   statusEl.textContent = "Connecting...";
@@ -614,6 +653,14 @@ function connect(): void {
       showTeams(msg.counts);
     } else if (msg.type === "state") {
       const me = msg.ships.find((s) => s.id === myId);
+      const now = performance.now();
+      if (me) {
+        audio.update(me.pos, msg.weaponFires ?? [], msg.beams ?? [], msg.explosions ?? []);
+        if (playerProgression && msg.player.hits > playerProgression.hits) {
+          renderer.flashHit(now);
+          audio.playerHit();
+        }
+      }
       shipAngle = me?.angle;
       showPilotInfo(me);
       showBaseInfo(me, msg.bases ?? [], performance.now());
@@ -630,7 +677,7 @@ function connect(): void {
         msg.shots,
         msg.explosions ?? [],
         msg.time,
-        performance.now(),
+        now,
         msg.missiles ?? [],
         msg.beams ?? [],
         msg.bases ?? [],
@@ -642,7 +689,9 @@ function connect(): void {
         ? ""
         : msg.reason === "outside-base"
           ? "Upgrades are only available inside your team base."
-          : "You have no skillpoints remaining.";
+          : msg.reason === "max-rank"
+            ? "That upgrade is already at max rank."
+            : "You have no skillpoints remaining.";
     } else if (msg.type === "refund-result") {
       upgradeStatus.textContent = msg.success
         ? ""

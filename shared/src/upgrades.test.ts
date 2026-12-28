@@ -6,7 +6,7 @@ import {
   upgradeValue,
 } from "./upgrades";
 
-test("all player attributes start at rank ten and expose their base and starting values", () => {
+test("legacy attributes start at rank ten and the new weapon upgrades start at rank zero", () => {
   assert.deepEqual(startingUpgradeRanks(), {
     hull: STARTING_UPGRADE_RANK,
     engine: STARTING_UPGRADE_RANK,
@@ -14,6 +14,9 @@ test("all player attributes start at rank ten and expose their base and starting
     speed: STARTING_UPGRADE_RANK,
     fireRate: STARTING_UPGRADE_RANK,
     shotDamage: STARTING_UPGRADE_RANK,
+    cannonPattern: 0,
+    laserIntensity: 0,
+    laserRange: 0,
     boostDuration: STARTING_UPGRADE_RANK,
     boostSpeed: STARTING_UPGRADE_RANK,
     boostRecharge: STARTING_UPGRADE_RANK,

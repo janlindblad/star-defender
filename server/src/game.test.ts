@@ -6,6 +6,7 @@ import {
   BASE_ARMOR_RADIUS,
   BASE_ARMOR_THRESHOLD,
   BASE_SHIELD_MAX,
+  CANNON_DOUBLE_DELAY,
   MAX_ARMOR,
   EXPLOSION_DURATION_MS,
   SHIP_RADIUS,
@@ -20,6 +21,7 @@ import {
   nextThrottle,
   wrap,
   wrapDelta,
+  type WeaponType,
 } from "@star-defender/shared";
 import { Game } from "./game";
 import { hullDamage } from "./collision";
@@ -116,16 +118,43 @@ test("a shield-breaking missile still protects ships inside from that blast", ()
 test("hostile lasers damage the shield and apply armor threshold to damage per second", () => {
   const game = new Game();
   clearAsteroids(game);
+  disableBaseCannons(game);
   const base = game["bases"].find((item) => item.team === "red")!;
   game.addShip("enemy", "Enemy", { x: base.x + 400, y: base.y, angle: Math.PI }, "blue");
   const enemy = game["ships"].get("enemy")!;
   enemy.weapon = "laser";
   game["fireLasers"]([enemy], 1);
-  assert.ok(base.shield < BASE_SHIELD_MAX);
+  assert.equal(base.shield, BASE_SHIELD_MAX - 67.5);
+  const underAttack = () => game.basesFor().find((item) => item.team === "red")!.underAttack;
+  assert.equal(underAttack(), true);
+  game.step(2);
+  assert.equal(underAttack(), true, "shield regeneration does not clear a recent attack");
+  game.step(1);
+  assert.equal(underAttack(), false);
+  game.setInput("enemy", idle);
   base.shield = 0;
   game["fireLasers"]([enemy], 1);
-  assert.ok(base.armor < BASE_ARMOR_MAX);
+  assert.equal(base.armor, BASE_ARMOR_MAX - 1.25, "the shield multiplier does not apply to armor");
   assert.ok(base.armorThreshold < BASE_ARMOR_THRESHOLD);
+  assert.equal(underAttack(), true, "laser hits on exposed base armor also trigger the warning");
+});
+
+test("a steady stock laser depletes a full shield faster than cannon or missiles", () => {
+  function shieldAfterAttack(weapon: WeaponType): number {
+    const game = new Game();
+    clearAsteroids(game);
+    disableBaseCannons(game);
+    const base = game["bases"].find((item) => item.team === "red")!;
+    game.addShip("attacker", "Attacker", { x: base.x + 400, y: base.y, angle: Math.PI }, "blue");
+    game.selectWeapon("attacker", weapon);
+    game.step(WEAPON_SWITCH_DELAY);
+    game.setInput("attacker", firing);
+    for (let i = 0; i < 8 * 30; i++) game.step(1 / 30);
+    return base.shield;
+  }
+  assert.equal(shieldAfterAttack("laser"), 0);
+  assert.ok(shieldAfterAttack("cannon") > 0);
+  assert.ok(shieldAfterAttack("missile") > 0);
 });
 
 test("base breach opens the shield area before allowing enemies through station armor", () => {
@@ -578,9 +607,12 @@ test("players start at rank ten and spend skillpoints on uncapped upgrades in th
     upgrades: {
       hull: 10, engine: 10, handling: 10, speed: 10, fireRate: 10, shotDamage: 10,
       boostDuration: 10, boostSpeed: 10, boostRecharge: 10,
+      cannonPattern: 0, laserIntensity: 0, laserRange: 0,
     },
     inBase: true,
     weapon: "cannon",
+    cannonMode: "single",
+    hits: 0,
     missiles: 10,
     boostCharge: 1,
   });
@@ -1256,9 +1288,7 @@ test("collecting an upgrade adjusts two different attributes without spending sk
   game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
   game["upgradeDrops"].push({ id: "upgrade-test", pos: { x: 2048, y: 2000 }, radius: 18, angle: 0 });
   const originalRandom = Math.random;
-  // First pick lowers shotDamage (6th of 9 attributes), second raises fireRate (5th of the other 8).
-  const picks = [0.6, 0.55];
-  Math.random = () => picks.shift() ?? 0;
+  Math.random = () => 0.5;
   try {
     game.step(1 / 120);
   } finally {
@@ -1266,8 +1296,9 @@ test("collecting an upgrade adjusts two different attributes without spending sk
   }
 
   const progression = game.progressionFor("a")!;
-  assert.equal(progression.upgrades.shotDamage, 9);
-  assert.equal(progression.upgrades.fireRate, 12);
+  assert.equal(progression.upgrades.fireRate, 9);
+  assert.equal(progression.upgrades.laserIntensity, 2);
+  assert.equal(progression.cannonMode, "single");
   assert.equal(progression.skillPoints, 6);
   assert.equal(game["upgradeDrops"].length, 0);
 });
@@ -1523,22 +1554,70 @@ test("a held laser hits instantly every tick, out to about a screen width", () =
   const dps = 15 * 0.75;
   assert.ok(Math.abs(shipOf(game, "near").hp - Math.ceil(75 - dps / 30)) < 1e-9);
   for (let i = 0; i < 29; i++) game.step(1 / 30);
-  assert.ok(Math.abs(game["ships"].get("near")!.hp - (75 - dps)) < 1e-6, "damage over time while fire is held");
+  // During the first second the laser climbs linearly from 1x toward 2x damage.
+  const hpAfterHit = 75 - dps * (1 + 29 / 60);
+  assert.ok(Math.abs(game["ships"].get("near")!.hp - hpAfterHit) < 1e-6);
 
   game["ships"].get("near")!.x = 2200;
   game.step(1 / 30);
   const [missed] = game.beamsFor("pilot");
   assert.ok(Math.abs(missed.points[1].x - (1200 + SHIP_RADIUS + 900)) < 1e-6);
-  assert.ok(Math.abs(game["ships"].get("near")!.hp - (75 - dps)) < 1e-6);
+  assert.ok(Math.abs(game["ships"].get("near")!.hp - hpAfterHit) < 1e-6);
 
   game.setInput("pilot", { ...firing, fire: false });
   game.step(1 / 30);
   assert.deepEqual(game.beamsFor("pilot"), []);
 });
 
-test("armor blocks laser damage below its threshold", () => {
+test("holding aim steadily ramps to 4x and moving or releasing resets to base damage", () => {
   const game = new Game();
   clearAsteroids(game);
+  disableBaseCannons(game);
+  armed(game, "pilot", "laser", 1500, 2048);
+  const pilot = game["ships"].get("pilot")!;
+  game.addShip("target", "Target", { x: 1620, y: 2048 }, "blue");
+  const target = game["ships"].get("target")!;
+  target.armor = 0;
+  const tick = 1 / 30;
+  const baseDamage = 11.25 * tick;
+  const fireTick = (expected: number, message: string) => {
+    const hp = target.hp;
+    game.step(tick);
+    assert.ok(Math.abs(hp - target.hp - expected) < 1e-8, message);
+  };
+  const hold = (seconds: number) => {
+    for (let i = 0; i < seconds * 30; i++) {
+      target.hp = target.maxHp;
+      game.step(tick);
+    }
+  };
+
+  game.setInput("pilot", firing);
+  fireTick(baseDamage, "starts at base damage");
+  hold(4);
+  fireTick(4 * baseDamage, "caps at four times base damage");
+  assert.equal(game.beamsFor("pilot")[0].focus, 1);
+
+  game.setInput("pilot", { ...firing, aimOffset: 0.005 });
+  fireTick(4 * baseDamage, "minor aim jitter does not break focus");
+  game.setInput("pilot", { ...firing, aimOffset: 0.04 });
+  fireTick(baseDamage, "moving aim resets damage");
+  assert.equal(game.beamsFor("pilot")[0].focus, 0);
+  fireTick(baseDamage * (1 + tick), "damage grows again once aim is steady");
+
+  hold(1);
+  pilot.y += 9;
+  fireTick(baseDamage, "moving the muzzle resets damage even without turning");
+  hold(1);
+  game.setInput("pilot", idle);
+  game.setInput("pilot", { ...firing, aimOffset: 0.04 });
+  fireTick(baseDamage, "even a release and repress between ticks resets damage");
+});
+
+test("armor blocks laser damage below its threshold but the pilot still receives hit feedback", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  disableBaseCannons(game);
   armed(game, "pilot", "laser", 1200, 2048);
   game.addShip("near", "Near", { x: 2100, y: 2048 }, "blue");
   game.setInput("pilot", firing);
@@ -1547,6 +1626,107 @@ test("armor blocks laser damage below its threshold", () => {
   assert.equal(target.hp, 75);
   assert.equal(target.armor, MAX_ARMOR);
   assert.equal(target.armorThreshold, ARMOR_THRESHOLD);
+  assert.equal(game.progressionFor("near")?.hits, 30);
+  assert.equal(game.progressionFor("pilot")?.hits, 0);
+});
+
+test("laser intensity and range can be upgraded independently", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  disableBaseCannons(game);
+  armed(game, "pilot", "laser", 1200, 2048);
+  const pilot = game["ships"].get("pilot")!;
+  game.addShip("target", "Target", { x: 2200, y: 2048 }, "blue");
+  const target = game["ships"].get("target")!;
+  target.armor = 0;
+  const upgradeInBase = (attribute: "laserIntensity" | "laserRange" | "shotDamage") => {
+    pilot.x = redBase.x;
+    pilot.y = redBase.y;
+    assert.equal(game.upgrade("pilot", attribute), undefined);
+    pilot.x = 1200;
+    pilot.y = 2048;
+  };
+
+  upgradeInBase("shotDamage");
+  upgradeInBase("laserIntensity");
+  game["fireLasers"]([pilot], 1);
+  assert.equal(game.beamsFor("pilot")[0].points[1].x, 2132);
+  assert.equal(target.hp, target.maxHp, "intensity does not extend the beam");
+  target.x = 2000;
+  game.setInput("pilot", idle);
+  game["fireLasers"]([pilot], 1);
+  const loss = target.maxHp - target.hp;
+  assert.ok(Math.abs(loss - 13.5) < 1e-8, "intensity adds 20% of stock laser DPS independently of shot damage");
+
+  target.hp = target.maxHp;
+  target.x = 2200;
+  upgradeInBase("laserRange");
+  game.setInput("pilot", idle);
+  game["fireLasers"]([pilot], 1);
+  assert.equal(game.beamsFor("target")[0].points[1].x, 2200 - SHIP_RADIUS);
+  assert.ok(Math.abs(target.maxHp - target.hp - loss) < 1e-8, "range extends reach without changing DPS");
+});
+
+test("cannon patterns unlock in order and can be selected or refunded", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("pilot", "Pilot", {}, "red");
+  const mode = () => game.progressionFor("pilot")?.cannonMode;
+  game.selectCannonMode("pilot", "spread");
+  assert.equal(mode(), "single");
+  assert.equal(game.upgrade("pilot", "cannonPattern"), undefined);
+  assert.equal(mode(), "double");
+  game.selectCannonMode("pilot", "spread");
+  assert.equal(mode(), "double");
+  assert.equal(game.upgrade("pilot", "cannonPattern"), undefined);
+  assert.equal(mode(), "spread");
+  assert.equal(game.upgrade("pilot", "cannonPattern"), "max-rank");
+  assert.equal(game.progressionFor("pilot")?.skillPoints, 4);
+  game.selectCannonMode("pilot", "double");
+  assert.equal(mode(), "double");
+  game.selectCannonMode("pilot", "spread");
+  assert.equal(game.refund("pilot", "cannonPattern"), undefined);
+  assert.equal(mode(), "double");
+});
+
+test("double cannon fire follows a tap after about 80 ms; spread fires at aim and +/-30 degrees", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  disableBaseCannons(game);
+  game.addShip("pilot", "Pilot", {}, "red");
+  assert.equal(game.upgrade("pilot", "cannonPattern"), undefined);
+  assert.equal(game.upgrade("pilot", "cannonPattern"), undefined);
+  const pilot = game["ships"].get("pilot")!;
+  pilot.x = 1600;
+  pilot.y = 2048;
+  pilot.angle = 0;
+  const aimOffset = 0.24;
+  game.selectCannonMode("pilot", "double");
+  game.setInput("pilot", { ...firing, aimOffset });
+  const frame = 1 / 120;
+  game.step(frame);
+  assert.equal(game.weaponFiresFor("pilot").length, 1);
+  game.setInput("pilot", { ...idle, aimOffset });
+  for (let elapsed = frame; elapsed < CANNON_DOUBLE_DELAY; elapsed += frame) {
+    game.step(frame);
+    assert.equal(game["shots"].length, 1, "the follow-up does not fire early");
+    assert.deepEqual(game.weaponFiresFor("pilot"), []);
+  }
+  game.step(frame);
+  assert.equal(game["shots"].length, 2);
+  assert.deepEqual(game.weaponFiresFor("pilot").map((fire) => fire.weapon), ["cannon"]);
+  for (const { vx, vy } of game["shots"]) assert.ok(Math.abs(Math.atan2(vy, vx) - aimOffset) < 1e-9);
+
+  game.step(1.4);
+  game.selectCannonMode("pilot", "spread");
+  game.setInput("pilot", { ...firing, aimOffset });
+  game.step(frame);
+  const spread = game["shots"].slice(-3);
+  assert.equal(game["shots"].length, 5);
+  spread.forEach(({ vx, vy }, i) => {
+    assert.ok(Math.abs(Math.atan2(vy, vx) - (aimOffset + (i - 1) * Math.PI / 6)) < 1e-9);
+  });
+  assert.equal(game.weaponFiresFor("pilot").length, 1, "a simultaneous spread plays one firing sound");
 });
 
 test("a laser bounces off rocks without breaking them, losing 25% per bounce, at most twice", () => {

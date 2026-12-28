@@ -48,6 +48,13 @@ const MAX_FLAME_LENGTH = 140;
 /** The plasma trail is drawn relative to the engine nozzles, which sit at the rear of the hull (half its length). */
 const ENGINE_OFFSET = (SHIP_RADIUS * HULL_LENGTH_IN_RADII) / 2 - 8;
 const STAR_CELL = 128;
+const STATION_SIZE = TEAM_BASE_RADIUS * 1.8;
+const BASE_CANNON_MOUNT = BASE_ARMOR_RADIUS - 10;
+const SHIP_ART_UNIT = SHIP_SPRITE_WIDTH / SHIP_VIEWBOX.width;
+const CANNON_LIGHTS = [
+  { id: "autocannon-front-top", x: 36, y: -9 },
+  { id: "autocannon-front-bottom", x: 36, y: 9 },
+] as const;
 const stationImage = new Image();
 stationImage.src = stationUrl;
 
@@ -86,6 +93,7 @@ export class Renderer {
   private turretAngles = new Map<string, Partial<Record<ShipTurretId, number>>>();
   /** Explosions seen so far, with their start on the smoothed timeline (ms). */
   private explosions = new Map<number, ExplosionState & { start: number }>();
+  private lastHit = -Infinity;
   /** Remote state is rendered slightly in the past, by an automatically adapting delay. */
   private timeline = new SnapshotTimeline();
   /** Show timing diagnostics in the HUD (`?debug` in the URL). */
@@ -149,10 +157,15 @@ export class Renderer {
     this.snapshots = [];
     this.turretAngles.clear();
     this.explosions.clear();
+    this.lastHit = -Infinity;
     this.timeline.reset();
     this.basePowered = undefined;
     this.coreAction = undefined;
     this.respawnIn = undefined;
+  }
+
+  flashHit(now: number): void {
+    this.lastHit = now;
   }
 
   /** Set a turret's rotation relative to its ship's heading, in radians; positive angles turn clockwise on screen. */
@@ -257,7 +270,7 @@ export class Renderer {
     ctx.beginPath();
     ctx.rect(-VIEW_SIZE / 2, -VIEW_SIZE / 2, VIEW_SIZE, VIEW_SIZE);
     ctx.clip();
-    ctx.fillStyle = "#050914";
+    ctx.fillStyle = "#030610";
     ctx.fillRect(-VIEW_SIZE / 2, -VIEW_SIZE / 2, VIEW_SIZE, VIEW_SIZE);
 
     const cam = me.pos;
@@ -271,6 +284,7 @@ export class Renderer {
     for (const drop of upgradeDrops) this.drawUpgradeDrop(drop, cam.x, cam.y);
     for (const core of cores) drawCore(ctx, core, ships, cam.x, cam.y, time);
     for (const s of ships) this.drawShip(s, cam.x, cam.y, s === me ? localAim : undefined);
+    this.drawLights(me, bases, ships, localAim);
     ctx.fillStyle = "#fff";
     for (const { pos } of shots) {
       ctx.beginPath();
@@ -278,8 +292,10 @@ export class Renderer {
       ctx.fill();
     }
     for (const missile of missiles) this.drawMissile(missile, cam.x, cam.y);
-    for (const beam of beams) this.drawBeam(beam, cam.x, cam.y);
+    for (const beam of beams) this.drawBeam(beam, cam.x, cam.y, now);
     this.drawExplosions(time, cam.x, cam.y);
+    this.drawHitFlash(now);
+    this.drawHomeHint(me, bases, now);
     this.drawHud(me);
   }
 
@@ -314,14 +330,10 @@ export class Renderer {
     ctx.restore();
   }
 
-  /** A laser beam in its team's color, thinning after each bounce. */
-  private drawBeam(beam: BeamState, camX: number, camY: number): void {
+  private drawBeam(beam: BeamState, camX: number, camY: number, now: number): void {
     const { ctx } = this;
-    const [start] = beam.points;
-    if (!start) return;
-    const offsetX = wrapDelta(start.x - camX, WORLD_WIDTH) - start.x;
-    const offsetY = wrapDelta(start.y - camY, WORLD_HEIGHT) - start.y;
-    const flicker = 0.85 + Math.random() * 0.15;
+    const flicker = 0.85 + 0.15 * Math.sin(now / 23);
+    const focus = beam.focus ?? 0;
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
     ctx.lineCap = "round";
@@ -329,17 +341,102 @@ export class Renderer {
     for (let i = 1; i < beam.points.length; i++) {
       const a = beam.points[i - 1];
       const b = beam.points[i];
-      for (const [width, color] of [[7 * potency, TEAM_COLORS[beam.team]], [2 * potency, "#fff"]] as const) {
-        ctx.globalAlpha = (width > 3 ? 0.45 : 0.9) * potency * flicker;
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      const offsetX = wrapDelta(midX - camX, WORLD_WIDTH) - midX;
+      const offsetY = wrapDelta(midY - camY, WORLD_HEIGHT) - midY;
+      const hue = (now / 5 + i * 35) % 360;
+      const glow = `hsl(${hue}, 100%, 60%)`;
+      const gradient = ctx.createLinearGradient(a.x + offsetX, a.y + offsetY, b.x + offsetX, b.y + offsetY);
+      gradient.addColorStop(0, glow);
+      gradient.addColorStop(0.5, `hsl(${(hue + 75) % 360}, 100%, 65%)`);
+      gradient.addColorStop(1, `hsl(${(hue + 150) % 360}, 100%, 60%)`);
+      ctx.beginPath();
+      ctx.moveTo(a.x + offsetX, a.y + offsetY);
+      ctx.lineTo(b.x + offsetX, b.y + offsetY);
+      for (const [width, alpha, color] of [
+        [27, 0.09, gradient], [17, 0.16, gradient], [9, 0.38, gradient],
+        [4, 0.55, TEAM_COLORS[beam.team]], [2, 0.95, "#fff"],
+      ] as const) {
+        ctx.globalAlpha = Math.min(1, alpha * (1 + 0.35 * focus)) * potency * flicker;
         ctx.strokeStyle = color;
-        ctx.lineWidth = width;
-        ctx.beginPath();
-        ctx.moveTo(a.x + offsetX, a.y + offsetY);
-        ctx.lineTo(b.x + offsetX, b.y + offsetY);
+        ctx.lineWidth = width * potency * (1 + 0.45 * focus);
         ctx.stroke();
       }
       potency *= 1 - LASER_BOUNCE_LOSS;
     }
+    ctx.restore();
+  }
+
+  private drawHitFlash(now: number): void {
+    const strength = 1 - (now - this.lastHit) / 320;
+    if (strength <= 0) return;
+    const { ctx } = this;
+    const half = VIEW_SIZE / 2;
+    const vignette = ctx.createRadialGradient(0, 0, half * 0.55, 0, 0, half * 1.13);
+    vignette.addColorStop(0, "rgba(255, 30, 50, 0)");
+    vignette.addColorStop(1, `rgba(255, 30, 50, ${0.72 * strength})`);
+    ctx.fillStyle = vignette;
+    ctx.fillRect(-half, -half, VIEW_SIZE, VIEW_SIZE);
+  }
+
+  private drawHomeHint(me: ShipState, bases: BaseState[], now: number): void {
+    const home = TEAM_BASES.find((base) => base.team === me.team);
+    if (!home) return;
+    const dx = wrapDelta(home.x - me.pos.x, WORLD_WIDTH);
+    const dy = wrapDelta(home.y - me.pos.y, WORLD_HEIGHT);
+    const extent = Math.max(Math.abs(dx), Math.abs(dy));
+    const half = VIEW_SIZE / 2;
+    if (extent <= half) return;
+
+    const { ctx } = this;
+    const edge = half - 30;
+    const x = dx * edge / extent;
+    const y = dy * edge / extent;
+    const underAttack = bases.some((base) => base.team === me.team && base.underAttack);
+    const color = underAttack ? "#ff795d" : TEAM_COLORS[me.team];
+    ctx.save();
+    ctx.translate(x, y);
+    if (underAttack) {
+      const pulse = (1 + Math.sin(now / 125)) / 2;
+      ctx.globalAlpha = 0.85 - pulse * 0.55;
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      ctx.arc(0, 0, 23 + 5 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.fillStyle = "#0b1220";
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.rotate(Math.atan2(dy, dx));
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(13, 0);
+    ctx.lineTo(-9, -9);
+    ctx.lineTo(-5, 0);
+    ctx.lineTo(-9, 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.font = "bold 19px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const label = underAttack ? "BASE UNDER ATTACK" : "HOME BASE";
+    const width = ctx.measureText(label).width + 18;
+    const labelX = Math.max(-half + width / 2 + 8, Math.min(half - width / 2 - 8, x));
+    const labelY = y + (y > 0 ? -36 : 36);
+    ctx.fillStyle = "#0b1220";
+    ctx.fillRect(labelX - width / 2, labelY - 14, width, 28);
+    ctx.fillStyle = underAttack ? color : "#fff";
+    ctx.fillText(label, labelX, labelY);
     ctx.restore();
   }
 
@@ -383,13 +480,12 @@ export class Renderer {
       const color = TEAM_COLORS[base.team];
       const state = bases.find((entry) => entry.team === base.team);
       if (stationImage.complete && stationImage.naturalWidth > 0) {
-        const size = TEAM_BASE_RADIUS * 1.8;
-        ctx.drawImage(stationImage, x - size / 2, y - size / 2, size, size);
+        ctx.drawImage(stationImage, x - STATION_SIZE / 2, y - STATION_SIZE / 2, STATION_SIZE, STATION_SIZE);
       }
       if (state && state.shield > 0) {
         ctx.beginPath();
         ctx.arc(x, y, TEAM_BASE_RADIUS, 0, Math.PI * 2);
-        ctx.fillStyle = `${color}18`;
+        ctx.fillStyle = `${color}12`;
         ctx.fill();
         ctx.strokeStyle = color;
         ctx.lineWidth = 5;
@@ -400,14 +496,12 @@ export class Renderer {
         const sprite = turretSprite("autocannon-front-top");
         if (sprite) {
           const pivot = SHIP_TURRETS["autocannon-front-top"];
-          const unit = SHIP_SPRITE_WIDTH / SHIP_VIEWBOX.width;
-          const pivotX = (pivot.x - (SHIP_VIEWBOX.x + SHIP_VIEWBOX.width / 2)) * unit;
-          const pivotY = (pivot.y - (SHIP_VIEWBOX.y + SHIP_VIEWBOX.height / 2)) * unit;
+          const pivotX = (pivot.x - (SHIP_VIEWBOX.x + SHIP_VIEWBOX.width / 2)) * SHIP_ART_UNIT;
+          const pivotY = (pivot.y - (SHIP_VIEWBOX.y + SHIP_VIEWBOX.height / 2)) * SHIP_ART_UNIT;
           for (let i = 0; i < 4; i++) {
             const mountAngle = (i * Math.PI) / 2;
-            const mountRadius = BASE_ARMOR_RADIUS - 10;
             ctx.save();
-            ctx.translate(x + Math.cos(mountAngle) * mountRadius, y + Math.sin(mountAngle) * mountRadius);
+            ctx.translate(x + Math.cos(mountAngle) * BASE_CANNON_MOUNT, y + Math.sin(mountAngle) * BASE_CANNON_MOUNT);
             ctx.rotate(state.cannonAngles[i] ?? mountAngle);
             ctx.scale(5, 5);
             ctx.drawImage(
@@ -452,6 +546,102 @@ export class Renderer {
     }
   }
 
+  private drawLights(me: ShipState, bases: BaseState[], ships: ShipState[], localAim?: number): void {
+    const { ctx } = this;
+    const half = VIEW_SIZE / 2;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const base of TEAM_BASES) {
+      const x = wrapDelta(base.x - me.pos.x, WORLD_WIDTH);
+      const y = wrapDelta(base.y - me.pos.y, WORLD_HEIGHT);
+      if (Math.max(Math.abs(x), Math.abs(y)) > half + STATION_SIZE / 2 + 250) continue;
+      const state = bases.find((entry) => entry.team === base.team);
+      const color = TEAM_COLORS[base.team];
+      ctx.save();
+      ctx.translate(x, y);
+      for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4;
+        const radius = STATION_SIZE * (i % 2 === 0 ? 0.395 : 0.425);
+        this.drawLamp(Math.cos(angle) * radius, Math.sin(angle) * radius, 3.5, 23, color);
+      }
+      this.drawFlashlight(STATION_SIZE * 0.46, 0, 245, 44, 3.5);
+      for (let i = 0; i < 4; i++) {
+        const mountAngle = i * Math.PI / 2;
+        ctx.save();
+        ctx.translate(Math.cos(mountAngle) * BASE_CANNON_MOUNT, Math.sin(mountAngle) * BASE_CANNON_MOUNT);
+        ctx.rotate(state?.cannonAngles[i] ?? mountAngle);
+        this.drawFlashlight(CANNON_LIGHTS[0].x * SHIP_ART_UNIT * 5, CANNON_LIGHTS[0].y * SHIP_ART_UNIT * 5, 190, 34, 3);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    for (const ship of ships) {
+      if (ship.hp <= 0) continue;
+      const x = wrapDelta(ship.pos.x - me.pos.x, WORLD_WIDTH);
+      const y = wrapDelta(ship.pos.y - me.pos.y, WORLD_HEIGHT);
+      if (Math.max(Math.abs(x), Math.abs(y)) > half + 200) continue;
+      const aim = ship === me ? localAim ?? ship.aimOffset : ship.aimOffset;
+      const angles = this.turretAngles.get(ship.id);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(ship.angle);
+      this.drawLamp(-19, -23, 1.9, 11, "#ff7474");
+      this.drawLamp(-19, 23, 1.9, 11, "#74ffb1");
+      this.drawLamp(-29, 0, 1.6, 8, TEAM_COLORS[ship.team]);
+      this.drawFlashlight(34, 0, 160, 34, 2.4);
+      for (const light of CANNON_LIGHTS) {
+        const pivot = SHIP_TURRETS[light.id];
+        ctx.save();
+        ctx.translate(
+          (pivot.x - (SHIP_VIEWBOX.x + SHIP_VIEWBOX.width / 2)) * SHIP_ART_UNIT,
+          (pivot.y - (SHIP_VIEWBOX.y + SHIP_VIEWBOX.height / 2)) * SHIP_ART_UNIT,
+        );
+        ctx.rotate(angles?.[light.id] ?? aim);
+        this.drawFlashlight(light.x * SHIP_ART_UNIT, light.y * SHIP_ART_UNIT, 126, 21, 1.5);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  private drawFlashlight(x: number, y: number, reach: number, width: number, size: number): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(x, y);
+    const falloff = ctx.createLinearGradient(0, 0, reach, 0);
+    falloff.addColorStop(0, "rgba(193, 223, 255, 0.28)");
+    falloff.addColorStop(0.42, "rgba(161, 205, 255, 0.095)");
+    falloff.addColorStop(1, "rgba(161, 205, 255, 0)");
+    ctx.fillStyle = falloff;
+    for (const spread of [width, width * 0.58]) {
+      ctx.beginPath();
+      ctx.moveTo(0, -size);
+      ctx.lineTo(reach, -spread);
+      ctx.lineTo(reach, spread);
+      ctx.lineTo(0, size);
+      ctx.closePath();
+      ctx.fill();
+    }
+    this.drawLamp(0, 0, size, size * 4.5, "#b7dfff");
+    ctx.restore();
+  }
+
+  private drawLamp(x: number, y: number, size: number, halo: number, color: string): void {
+    const { ctx } = this;
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, halo);
+    glow.addColorStop(0, `${color}a0`);
+    glow.addColorStop(0.36, `${color}34`);
+    glow.addColorStop(1, `${color}00`);
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - halo, y - halo, 2 * halo, 2 * halo);
+    ctx.fillStyle = "#e7f3ff";
+    ctx.beginPath();
+    ctx.arc(x, y, size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   private drawBackground(camX: number, camY: number): void {
     const { ctx } = this;
     const left = camX - VIEW_SIZE / 2;
@@ -468,7 +658,7 @@ export class Renderer {
           const px = cx * STAR_CELL + hash(hx + k * 977, hy) * STAR_CELL - camX;
           const py = cy * STAR_CELL + hash(hy + k * 977, hx + 31) * STAR_CELL - camY;
           const b = hash(hx * 3 + k, hy * 7 + 5);
-          ctx.fillStyle = `rgba(255,255,255,${0.25 + b * 0.6})`;
+          ctx.fillStyle = `rgba(218,230,255,${0.17 + b * 0.47})`;
           const size = b > 0.85 ? 2 : 1;
           ctx.fillRect(px, py, size, size);
         }
@@ -478,14 +668,14 @@ export class Renderer {
     // Grid; the world seam (where coordinates wrap) is highlighted.
     ctx.lineWidth = 1;
     for (let gx = Math.floor(left / GRID_STEP) * GRID_STEP; gx < left + VIEW_SIZE; gx += GRID_STEP) {
-      ctx.strokeStyle = wrap(gx, WORLD_WIDTH) === 0 ? "rgba(255,80,80,0.5)" : "rgba(80,120,200,0.15)";
+      ctx.strokeStyle = wrap(gx, WORLD_WIDTH) === 0 ? "rgba(255,80,80,0.45)" : "rgba(80,120,200,0.10)";
       ctx.beginPath();
       ctx.moveTo(gx - camX, -VIEW_SIZE / 2);
       ctx.lineTo(gx - camX, VIEW_SIZE / 2);
       ctx.stroke();
     }
     for (let gy = Math.floor(top / GRID_STEP) * GRID_STEP; gy < top + VIEW_SIZE; gy += GRID_STEP) {
-      ctx.strokeStyle = wrap(gy, WORLD_HEIGHT) === 0 ? "rgba(255,80,80,0.5)" : "rgba(80,120,200,0.15)";
+      ctx.strokeStyle = wrap(gy, WORLD_HEIGHT) === 0 ? "rgba(255,80,80,0.45)" : "rgba(80,120,200,0.10)";
       ctx.beginPath();
       ctx.moveTo(-VIEW_SIZE / 2, gy - camY);
       ctx.lineTo(VIEW_SIZE / 2, gy - camY);
