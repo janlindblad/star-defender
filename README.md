@@ -102,7 +102,7 @@ Only teammates can pass through an active base shield. It has 1,500 HP and regen
 faster at higher health; once destroyed it does not return. Behind it the station has 600 armor HP and a damage
 threshold of 10, which falls by 10% per penetrating hit like ship armor. Enemies can enter the former shield area once
 the shield falls, and pass through the station when its armor is gone. The base remains usable.
-Each station has four cannons: each targets its closest visible enemy and fires once per second, at standard bullet
+Each station has four cannons: each targets its closest visible enemy outside its base and fires once per second, at standard bullet
 speed with twice a starting player's bullet damage. The station's docking bays remain visual only.
 
 Every base has an indestructible energy core. After breaching an enemy shield and armor, approach a core and press
