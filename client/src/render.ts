@@ -24,6 +24,7 @@ import {
 
 import { drawExplosion } from "./explosion";
 import { interpolateAsteroid, interpolateMissile, interpolatePosition, interpolateShip } from "./interpolation";
+import stationUrl from "../../assets/station.svg";
 import {
   SHIP_SPRITE_HEIGHT,
   SHIP_SPRITE_WIDTH,
@@ -42,6 +43,8 @@ const MAX_FLAME_LENGTH = 140;
 /** The plasma trail is drawn relative to the engine nozzles, which sit at the rear of the hull (half its length). */
 const ENGINE_OFFSET = (SHIP_RADIUS * HULL_LENGTH_IN_RADII) / 2 - 8;
 const STAR_CELL = 128;
+const stationImage = new Image();
+stationImage.src = stationUrl;
 
 interface Snapshot {
   time: number;
@@ -346,6 +349,10 @@ export class Renderer {
       const x = wrapDelta(base.x - camX, WORLD_WIDTH);
       const y = wrapDelta(base.y - camY, WORLD_HEIGHT);
       const color = TEAM_COLORS[base.team];
+      if (stationImage.complete && stationImage.naturalWidth > 0) {
+        const size = TEAM_BASE_RADIUS * 1.8;
+        ctx.drawImage(stationImage, x - size / 2, y - size / 2, size, size);
+      }
       ctx.beginPath();
       ctx.arc(x, y, TEAM_BASE_RADIUS, 0, Math.PI * 2);
       ctx.fillStyle = `${color}18`;
