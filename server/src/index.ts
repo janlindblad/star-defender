@@ -93,7 +93,13 @@ setInterval(() => {
   game.step(dt);
   for (const [id, ws] of players) {
     if (ws.readyState !== ws.OPEN) continue;
-    send(ws, { type: "state", tick: game.tick, ships: game.snapshotFor(id), respawnIn: game.respawnIn(id) });
+    send(ws, {
+      type: "state",
+      tick: game.tick,
+      ships: game.snapshotFor(id),
+      asteroids: game.asteroidsFor(id),
+      respawnIn: game.respawnIn(id),
+    });
   }
 }, 1000 / TICK_RATE);
 

@@ -36,6 +36,8 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   The wrap seam is drawn as a red grid line in the client.
 - The server ([`server/src/game.ts`](./server/src/game.ts)) is authoritative: it simulates ships at 30 Hz from the
   players' inputs and sends each player only the ships within their viewport (plus a margin), measured across the seam.
+- The arena contains roughly one randomly placed asteroid per 300×300 world-unit area (about 182 total). They rotate,
+  drift slowly or remain stationary, and physically push ships back on collision.
 - The client ([`client/src/render.ts`](./client/src/render.ts)) shows a fixed 1280×720 viewport centered on the
-  player's own ship and interpolates between server snapshots. Shared constants and wrap math live in
-  [`shared/src/world.ts`](./shared/src/world.ts).
+  player's own ship, renders nearby asteroids, and interpolates between server snapshots. Shared constants and wrap math
+  live in [`shared/src/world.ts`](./shared/src/world.ts).

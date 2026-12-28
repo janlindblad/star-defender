@@ -18,6 +18,13 @@ export interface ShipState {
   hp: number;
 }
 
+export interface AsteroidState {
+  id: string;
+  pos: Vec2;
+  radius: number;
+  angle: number;
+}
+
 export interface InputState {
   thrust: boolean;
   turn: -1 | 0 | 1;
@@ -32,11 +39,12 @@ export type ClientMessage =
 /** Messages sent from server to client. */
 export type ServerMessage =
   | { type: "welcome"; id: string }
-  /** Ships visible to the receiving player (wrapped distance within their viewport). */
+  /** Ships and asteroids visible to the receiving player (wrapped distance within their viewport). */
   | {
       type: "state";
       tick: number;
       ships: ShipState[];
+      asteroids: AsteroidState[];
       /** Whole seconds until respawn; only present while the receiving player's ship is destroyed. */
       respawnIn?: number;
     };
