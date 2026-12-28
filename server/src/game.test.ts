@@ -288,7 +288,7 @@ test("the IAO keeps its speed in ship collisions using 0.2 restitution", () => {
   iao.vx = 180;
   iao.vy = 0;
   game.addShip("a", "A", {
-    x: iao.pos.x - iao.radius - 16 + 1,
+    x: iao.pos.x - iao.radius - SHIP_RADIUS + 1,
     y: iao.pos.y,
     angle: 0,
     vx: 300,
