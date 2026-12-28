@@ -34,7 +34,7 @@ import {
 import { circleHitTime, impactDamage, moveAgainstBases } from "./collision";
 
 const DRAG = 0.4; // fraction of velocity lost per second
-const ASTEROID_AREA_PER_OBJECT = 600 * 600;
+const ASTEROID_AREA_PER_OBJECT = 500 * 500;
 const ASTEROID_COUNT_VARIATION = 0.2;
 const ASTEROID_MAX_SPEED = 24;
 const ASTEROID_MAX_RADIUS = 70;
