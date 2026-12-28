@@ -114,6 +114,12 @@ export class Game {
     return this.ships.size;
   }
 
+  teamCounts(): Partial<Record<TeamColor, number>> {
+    const counts: Partial<Record<TeamColor, number>> = {};
+    for (const { team } of this.ships.values()) counts[team] = (counts[team] ?? 0) + 1;
+    return counts;
+  }
+
   addShip(
     id: string,
     name: string,

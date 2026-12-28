@@ -24,6 +24,17 @@ function clearAsteroids(game: Game): void {
 
 const redBase = TEAM_BASES.find((base) => base.team === "red")!;
 
+test("team counts include players outside the viewport and drop empty teams", () => {
+  const game = new Game();
+  game.addShip("a", "A", { x: 0, y: 0 }, "red");
+  game.addShip("b", "B", { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 }, "red");
+  game.addShip("c", "C", { x: WORLD_WIDTH / 2, y: 0 }, "blue");
+  assert.equal(game.snapshotFor("a").length, 1);
+  assert.deepEqual(game.teamCounts(), { red: 2, blue: 1 });
+  game.removeShip("c");
+  assert.deepEqual(game.teamCounts(), { red: 2 });
+});
+
 test("teammates join at non-overlapping positions inside their own shield, waiting if full", () => {
   const game = new Game();
   clearAsteroids(game);

@@ -54,6 +54,7 @@ export type ClientMessage =
 /** Messages sent from server to client. */
 export type ServerMessage =
   | { type: "welcome"; id: string }
+  | { type: "teams"; counts: Partial<Record<TeamColor, number>> }
   /** Ships and asteroids visible to the receiving player (wrapped distance within their viewport). */
   | {
       type: "state";
