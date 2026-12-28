@@ -351,9 +351,14 @@ export class Renderer {
     }
     ctx.restore();
 
-    ctx.fillStyle = "#fff";
+    // Name in the team's color, with a thin dark outline to stay readable over asteroids and bases.
     ctx.font = "13px system-ui, sans-serif";
     ctx.textAlign = "center";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(0,0,0,0.75)";
+    ctx.strokeText(s.name, x, y - SHIP_RADIUS - 20);
+    ctx.fillStyle = TEAM_COLORS[s.team];
     ctx.fillText(s.name, x, y - SHIP_RADIUS - 20);
 
     // Hit point bar under the name.
