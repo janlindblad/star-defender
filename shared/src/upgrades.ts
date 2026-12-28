@@ -54,6 +54,8 @@ export interface PlayerProgression {
   missiles: number;
   /** Booster charge from 0 (empty) to 1 (ready). */
   boostCharge: number;
+  /** Seconds remaining on the temporary +10-rank all-attributes pickup. */
+  allAttributesBoostRemaining: number;
 }
 
 export type UpgradeFailureReason = "outside-base" | "no-points" | "max-rank";

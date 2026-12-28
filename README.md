@@ -66,11 +66,12 @@ Players who choose the same color are teammates: their ships still collide, but 
 The eight color-coded team bases sit at equal intervals around a ring. Players join and respawn in separate,
 unoccupied spots inside their own base. If all spawn spots are blocked, they wait for one to open.
 Inside your own base, press **B** or use the **Upgrade** button to spend your six starting skillpoints.
-Players start at rank 10 in the standard attributes (including five free ranks). Hull, engine thrust, handling, top speed, shot fire rate, and
-shot damage each increase by 20% of their base value per point, with no rank limit. The same applies to boost duration,
-the extra top speed while boosting, and the recharge rate. Base values have been
-reduced by 50%.
+Players start at rank 10 in standard attributes (including five free ranks). Hull, engine thrust, handling, top speed,
+shot fire rate, shot damage, boost duration, boost speed, and boost recharge each increase by 20% of their base value per point, with no rank limit.
+Laser intensity, laser range, and cannon pattern start at rank 0; laser range caps at rank 5, and cannon pattern upgrades unlock modes.
+Base values have been reduced by 50%.
 Use **Refund 1 point** to remove one rank from an attribute and return that skillpoint while in the base.
+Each attribute also has **Spend all** to put all available skillpoints into it, and **Refund all** to return all its ranks.
 Every ship carries all three weapons, but only one can fire at a time. Press **1**, **2** or **3** (or tap a weapon slot)
 to switch in the base or in flight. Switching takes 0.35 s and blocks firing until it completes. The target slot is
 highlighted in amber while switching, then turns green when active.
@@ -95,9 +96,11 @@ When your base is off-screen, the edge arrow points back to it along the shortes
 shows **Base under attack** after hostile hits to the base. Your viewport edges flash red when you're hit, even if armor
 blocks the damage. Use **Mute sound** in **Ship info** to silence combat effects.
 Destroying an ordinary asteroid with a shot awards one asteroid point to the shooter; splitting one does not.
-An asteroid has a 20% chance to produce a drop when destroyed. In 5% of those cases, another IAO appears immediately
-at the destroyed asteroid; otherwise, it leaves a rotating upgrade pickup. Collecting a pickup lowers one random
-stat rank by 1 and raises a different rank by 2. Pickups cannot unlock cannon patterns or raise laser range above its cap.
+An asteroid has a 20% chance to produce a drop when destroyed. Of those drops, 5% create another IAO immediately
+at the destroyed asteroid, 20% are all-attribute boosts, and the rest are rotating upgrade pickups. A normal pickup
+lowers one random attribute rank by 1 and raises a different rank by 2. An all-attribute pickup grants +10 temporary
+ranks to eligible attributes for 10 seconds; it does not unlock cannon patterns or exceed the laser-range cap.
+Collecting another while active refreshes the timer without stacking the bonus.
 Only teammates can pass through an active base shield. It has 1,500 HP and regenerates from 3 to 30 HP per second,
 faster at higher health; once destroyed it does not return. Behind it the station has 600 armor HP and a damage
 threshold of 10, which falls by 10% per penetrating hit like ship armor. Enemies can enter the former shield area once

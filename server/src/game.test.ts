@@ -642,6 +642,7 @@ test("players start at rank ten and spend skillpoints on uncapped upgrades in th
     hits: 0,
     missiles: 10,
     boostCharge: 1,
+    allAttributesBoostRemaining: 0,
   });
   const ship = game["ships"].get("pilot")!;
   assert.equal(ship.maxHp, 75);
@@ -688,7 +689,9 @@ test("players cannot use the upgrade menu outside their own base", () => {
 
   assert.equal(game.progressionFor("pilot")?.inBase, false);
   assert.equal(game.upgrade("pilot", "engine"), "outside-base");
+  assert.equal(game.upgradeAll("pilot", "engine"), "outside-base");
   assert.equal(game.refund("pilot", "hull"), "outside-base");
+  assert.equal(game.refundAll("pilot", "hull"), "outside-base");
   assert.equal(game.progressionFor("pilot")?.skillPoints, 6);
 });
 
@@ -712,6 +715,41 @@ test("players refund one rank for one skillpoint while inside their own base", (
   assert.equal(ship.maxHp, 25);
   assert.equal(ship.hp, 25);
   assert.equal(game.refund("pilot", "hull"), "no-rank");
+});
+
+test("bulk upgrade spends every available skillpoint on one attribute", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("pilot", "Pilot", {}, "red");
+  const ship = game["ships"].get("pilot")!;
+
+  assert.equal(game.upgradeAll("pilot", "engine"), undefined);
+  assert.equal(ship.upgrades.engine, 16);
+  assert.equal(game.progressionFor("pilot")?.skillPoints, 0);
+  assert.equal(game.upgradeAll("pilot", "engine"), "no-points");
+
+  const hullGame = new Game();
+  clearAsteroids(hullGame);
+  hullGame.addShip("pilot", "Pilot", {}, "red");
+  const hullShip = hullGame["ships"].get("pilot")!;
+  assert.equal(hullGame.upgradeAll("pilot", "hull"), undefined);
+  assert.equal(hullShip.upgrades.hull, 16);
+  assert.equal(hullShip.maxHp, 105);
+  assert.equal(hullShip.hp, 105);
+});
+
+test("bulk refund returns all ranks of one attribute as skillpoints", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("pilot", "Pilot", {}, "red");
+  const ship = game["ships"].get("pilot")!;
+
+  assert.equal(game.refundAll("pilot", "hull"), undefined);
+  assert.equal(ship.upgrades.hull, 0);
+  assert.equal(ship.maxHp, 25);
+  assert.equal(ship.hp, 25);
+  assert.equal(game.progressionFor("pilot")?.skillPoints, 16);
+  assert.equal(game.refundAll("pilot", "hull"), "no-rank");
 });
 
 test("engine, handling, and top-speed ranks affect ship movement", () => {
@@ -1295,7 +1333,8 @@ test("destroying an ordinary asteroid can drop an upgrade", () => {
     remaining: 1,
   };
   const originalRandom = Math.random;
-  Math.random = () => 0.1;
+  const randomValues = [0.1, 0.5];
+  Math.random = () => randomValues.shift() ?? 0.5;
   try {
     game["hitAsteroid"](0, shot.vx, shot.vy, { x: 980, y: 500 }, shot.ownerId);
   } finally {
@@ -1303,6 +1342,7 @@ test("destroying an ordinary asteroid can drop an upgrade", () => {
   }
 
   assert.equal(game["upgradeDrops"].length, 1);
+  assert.equal(game["upgradeDrops"][0].kind, "attribute");
   assert.deepEqual(game["upgradeDrops"][0].pos, { x: 1000, y: 500 });
   assert.equal(game.upgradeDropsFor("a").length, 1);
   assert.equal(game.progressionFor("a")?.asteroidPoints, 1);
@@ -1313,7 +1353,13 @@ test("collecting an upgrade adjusts two different attributes without spending sk
   disableBaseCannons(game);
   clearAsteroids(game);
   game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
-  game["upgradeDrops"].push({ id: "upgrade-test", pos: { x: 2048, y: 2000 }, radius: 18, angle: 0 });
+  game["upgradeDrops"].push({
+    id: "upgrade-test",
+    pos: { x: 2048, y: 2000 },
+    radius: 18,
+    angle: 0,
+    kind: "attribute",
+  });
   const originalRandom = Math.random;
   Math.random = () => 0.5;
   try {
@@ -1367,7 +1413,13 @@ test("collecting an upgrade never creates an indomitable asteroid", () => {
   const game = new Game();
   clearAsteroids(game);
   game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
-  game["upgradeDrops"].push({ id: "upgrade-test", pos: { x: 2048, y: 2000 }, radius: 18, angle: 0 });
+  game["upgradeDrops"].push({
+    id: "upgrade-test",
+    pos: { x: 2048, y: 2000 },
+    radius: 18,
+    angle: 0,
+    kind: "attribute",
+  });
   const originalRandom = Math.random;
   Math.random = () => 0;
   try {
@@ -1378,6 +1430,73 @@ test("collecting an upgrade never creates an indomitable asteroid", () => {
 
   assert.equal(game["asteroids"].filter((asteroid) => asteroid.indomitable).length, 0);
   assert.equal(game["upgradeDrops"].length, 0);
+});
+
+test("destroying an ordinary asteroid can drop an all-attribute boost", () => {
+  const game = new Game();
+  const rock = game["asteroids"].find((asteroid) => !asteroid.indomitable)!;
+  game["asteroids"].splice(0, game["asteroids"].length, rock);
+  Object.assign(rock, { pos: { x: 1000, y: 500 }, radius: 24, origin: { radius: 24 } });
+  game.addShip("a", "A", { x: 900, y: 500 }, "red");
+  const originalRandom = Math.random;
+  const randomValues = [0.1, 0.1];
+  Math.random = () => randomValues.shift() ?? 0.5;
+  try {
+    game["hitAsteroid"](0, 1, 0, { x: 980, y: 500 }, "a");
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(game["upgradeDrops"].length, 1);
+  assert.equal(game["upgradeDrops"][0].kind, "allAttributes");
+});
+
+test("an all-attribute pickup temporarily adds ten ranks to every attribute", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
+  const ship = game["ships"].get("a")!;
+  game["upgradeDrops"].push({
+    id: "all-attributes-test",
+    pos: { x: ship.x + 1, y: ship.y },
+    radius: 18,
+    angle: 0,
+    kind: "allAttributes",
+  });
+
+  game.step(1 / 120);
+
+  assert.equal(ship.maxHp, 125);
+  assert.equal(ship.hp, 125, "the temporary hull ranks increase current and maximum hull");
+  for (const attribute of Object.keys(ship.upgrades) as Array<keyof typeof ship.upgrades>) {
+    assert.equal(game["shipUpgradeRank"](ship, attribute), ship.upgrades[attribute] + 10, attribute);
+  }
+  assert.equal(game.progressionFor("a")?.skillPoints, 6);
+  assert.equal(game.progressionFor("a")?.upgrades.hull, 10, "temporary ranks do not change permanent upgrades");
+  assert.ok(Math.abs((game.progressionFor("a")?.allAttributesBoostRemaining ?? 0) - 10) < 1e-9);
+  assert.equal(game["upgradeDrops"].length, 0);
+
+  game.step(5);
+  game["upgradeDrops"].push({
+    id: "all-attributes-refresh",
+    pos: { x: ship.x, y: ship.y },
+    radius: 18,
+    angle: 0,
+    kind: "allAttributes",
+  });
+  game.step(1 / 120);
+  assert.equal(ship.maxHp, 125, "collecting another boost refreshes instead of stacking");
+  assert.ok(Math.abs((game.progressionFor("a")?.allAttributesBoostRemaining ?? 0) - 10) < 1e-9);
+
+  game.step(9.9);
+  assert.ok((game.progressionFor("a")?.allAttributesBoostRemaining ?? 0) > 0);
+  game.step(0.11);
+  assert.equal(ship.maxHp, 75);
+  assert.equal(ship.hp, 75, "hull is clamped when temporary hull ranks expire");
+  for (const attribute of Object.keys(ship.upgrades) as Array<keyof typeof ship.upgrades>) {
+    assert.equal(game["shipUpgradeRank"](ship, attribute), ship.upgrades[attribute], attribute);
+  }
+  assert.equal(game.progressionFor("a")?.allAttributesBoostRemaining, 0);
 });
 
 test("a shot glancing off the indomitable asteroid leaves it intact and gives a brief ricochet spark", () => {

@@ -70,6 +70,7 @@ export interface UpgradeDropState {
   pos: Vec2;
   radius: number;
   angle: number;
+  kind: "attribute" | "allAttributes";
 }
 
 /** What an explosion effect depicts. */
@@ -154,6 +155,8 @@ export type ClientMessage =
   | { type: "join"; name: string; team: TeamColor }
   | { type: "upgrade"; attribute: UpgradeAttribute }
   | { type: "refund"; attribute: UpgradeAttribute }
+  | { type: "upgrade-all"; attribute: UpgradeAttribute }
+  | { type: "refund-all"; attribute: UpgradeAttribute }
   | { type: "weapon"; weapon: WeaponType }
   | { type: "core-interact" }
   | { type: "cannon-mode"; mode: CannonMode }

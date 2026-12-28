@@ -63,6 +63,12 @@ function parseMessage(data: unknown): ClientMessage | undefined {
   if (msg?.type === "refund" && isUpgradeAttribute(msg.attribute)) {
     return { type: "refund", attribute: msg.attribute };
   }
+  if (msg?.type === "upgrade-all" && isUpgradeAttribute(msg.attribute)) {
+    return { type: "upgrade-all", attribute: msg.attribute };
+  }
+  if (msg?.type === "refund-all" && isUpgradeAttribute(msg.attribute)) {
+    return { type: "refund-all", attribute: msg.attribute };
+  }
   if (msg?.type === "weapon" && isWeaponType(msg.weapon)) {
     return { type: "weapon", weapon: msg.weapon };
   }
@@ -120,6 +126,22 @@ wss.on("connection", (ws) => {
       );
     } else if (msg.type === "refund" && players.has(id)) {
       const reason = game.refund(id, msg.attribute);
+      send(
+        ws,
+        reason
+          ? { type: "refund-result", attribute: msg.attribute, success: false, reason }
+          : { type: "refund-result", attribute: msg.attribute, success: true },
+      );
+    } else if (msg.type === "upgrade-all" && players.has(id)) {
+      const reason = game.upgradeAll(id, msg.attribute);
+      send(
+        ws,
+        reason
+          ? { type: "upgrade-result", attribute: msg.attribute, success: false, reason }
+          : { type: "upgrade-result", attribute: msg.attribute, success: true },
+      );
+    } else if (msg.type === "refund-all" && players.has(id)) {
+      const reason = game.refundAll(id, msg.attribute);
       send(
         ws,
         reason

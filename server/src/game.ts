@@ -81,6 +81,9 @@ const MIN_FRAGMENT_RADIUS = 25;
 const STATIONARY_SPLIT_SPEED = 12;
 const UPGRADE_DROP_CHANCE = 0.2;
 const UPGRADE_IAO_CHANCE = 0.05;
+const ALL_ATTRIBUTES_DROP_CHANCE = 0.2;
+const ALL_ATTRIBUTES_RANK_BONUS = 10;
+const ALL_ATTRIBUTES_DURATION_MS = 10_000;
 const UPGRADE_DROP_RADIUS = 18;
 const IAO_RADIUS = 42;
 const UPGRADE_DROP_ROTATION_SPEED = 0.5;
@@ -158,6 +161,7 @@ interface Ship {
   boostCoasting: boolean;
   boostPressed: boolean;
   upgrades: UpgradeRanks;
+  allAttributesBoostUntilMs: number;
   /** Seconds until respawn while destroyed (hp is 0), otherwise 0. */
   respawnTimer: number;
   shotCooldown: number;
@@ -477,6 +481,7 @@ export class Game {
       boostCoasting: false,
       boostPressed: false,
       upgrades,
+      allAttributesBoostUntilMs: 0,
       respawnTimer: 0,
       shotCooldown: 0,
       cannonMode: "single",
@@ -531,6 +536,7 @@ export class Game {
       hits: ship.hits,
       missiles: ship.missiles,
       boostCharge: ship.boostCharge,
+      allAttributesBoostRemaining: Math.max(0, (ship.allAttributesBoostUntilMs - this.clockMs) / 1000),
     };
   }
 
@@ -559,7 +565,27 @@ export class Game {
     if (attribute === "cannonPattern") ship.cannonMode = CANNON_MODES[ship.upgrades.cannonPattern];
     if (attribute === "hull") {
       const previousMaxHp = ship.maxHp;
-      ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
+      ship.maxHp = this.shipUpgradeValue(ship, "hull");
+      ship.hp = Math.min(ship.maxHp, ship.hp + ship.maxHp - previousMaxHp);
+    }
+    return undefined;
+  }
+
+  upgradeAll(id: string, attribute: UpgradeAttribute): UpgradeFailureReason | undefined {
+    const ship = this.ships.get(id);
+    if (!ship || !this.isInTeamBase(ship)) return "outside-base";
+    if (ship.skillPoints < 1) return "no-points";
+
+    const maxRank = UPGRADE_MAX_RANKS[attribute] ?? Infinity;
+    const ranksToAdd = Math.min(ship.skillPoints, maxRank - ship.upgrades[attribute]);
+    if (ranksToAdd < 1) return "max-rank";
+
+    const previousMaxHp = ship.maxHp;
+    ship.upgrades[attribute] += ranksToAdd;
+    ship.skillPoints -= ranksToAdd;
+    if (attribute === "cannonPattern") ship.cannonMode = CANNON_MODES[ship.upgrades.cannonPattern];
+    if (attribute === "hull") {
+      ship.maxHp = this.shipUpgradeValue(ship, "hull");
       ship.hp = Math.min(ship.maxHp, ship.hp + ship.maxHp - previousMaxHp);
     }
     return undefined;
@@ -576,7 +602,23 @@ export class Game {
     }
     ship.skillPoints++;
     if (attribute === "hull") {
-      ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
+      ship.maxHp = this.shipUpgradeValue(ship, "hull");
+      ship.hp = Math.min(ship.hp, ship.maxHp);
+    }
+    return undefined;
+  }
+
+  refundAll(id: string, attribute: UpgradeAttribute): RefundFailureReason | undefined {
+    const ship = this.ships.get(id);
+    if (!ship || !this.isInTeamBase(ship)) return "outside-base";
+    const ranks = ship.upgrades[attribute];
+    if (ranks < 1) return "no-rank";
+
+    ship.upgrades[attribute] = 0;
+    ship.skillPoints += ranks;
+    if (attribute === "cannonPattern") ship.cannonMode = CANNON_MODES[0];
+    if (attribute === "hull") {
+      ship.maxHp = this.shipUpgradeValue(ship, "hull");
       ship.hp = Math.min(ship.hp, ship.maxHp);
     }
     return undefined;
@@ -598,6 +640,7 @@ export class Game {
     this.tick++;
     this.clockMs += dt * 1000;
     this.weaponFires = [];
+    this.expireAttributeBoosts();
     this.explosions = this.explosions.filter((e) => this.clockMs - e.startedMs < EXPLOSION_DURATION_MS[e.kind]);
     const lasers = [...this.ships.values()].filter(
       (s) => s.weapon === "laser" && !s.weaponSwitch && (s.input.fire || s.firePressed),
@@ -672,7 +715,8 @@ export class Game {
       this.addExplosion("rockBreak", asteroid.pos, asteroid.vx, asteroid.vy, asteroid.radius);
       this.asteroids.splice(index, 1);
       if (Math.random() < UPGRADE_DROP_CHANCE) {
-        if (Math.random() < UPGRADE_IAO_CHANCE) {
+        const dropTypeRoll = Math.random();
+        if (dropTypeRoll < UPGRADE_IAO_CHANCE) {
           const iao = this.createAsteroid({ radius: IAO_RADIUS }, asteroid.pos, true);
           this.asteroids.push(iao);
           this.aimIaoAtClosestPlayer(iao);
@@ -682,6 +726,9 @@ export class Game {
             pos: { ...asteroid.pos },
             radius: UPGRADE_DROP_RADIUS,
             angle: 0,
+            kind: dropTypeRoll < UPGRADE_IAO_CHANCE + ALL_ATTRIBUTES_DROP_CHANCE
+              ? "allAttributes"
+              : "attribute",
           });
         }
       }
@@ -807,7 +854,7 @@ export class Game {
       pos,
       angle,
       speed: MISSILE_SPEED + forwardSpeed,
-      damage: upgradeValue("shotDamage", s.upgrades.shotDamage) * MISSILE_DAMAGE_FACTOR,
+      damage: this.shipUpgradeValue(s, "shotDamage") * MISSILE_DAMAGE_FACTOR,
       remaining: MISSILE_LIFETIME,
     });
     this.weaponFires.push({ weapon: "missile", pos: { ...pos } });
@@ -911,9 +958,9 @@ export class Game {
       const focus = s.laserFocus.held / LASER_FOCUS_SECONDS;
       s.laserFocus.held = Math.min(LASER_FOCUS_SECONDS, s.laserFocus.held + dt);
       const points = [{ ...pos }];
-      let remaining = upgradeValue("laserRange", s.upgrades.laserRange);
+      let remaining = this.shipUpgradeValue(s, "laserRange");
       let potency = 1;
-      const dps = upgradeValue("laserIntensity", s.upgrades.laserIntensity) *
+      const dps = this.shipUpgradeValue(s, "laserIntensity") *
         (1 + focus * (LASER_FOCUS_MULTIPLIER - 1));
       for (let bounce = 0; ; bounce++) {
         const dx = dirX * remaining;
@@ -1033,7 +1080,44 @@ export class Game {
     iao.vy = (direction.dy / direction.distance) * IAO_SPEED;
   }
 
+  private hasAllAttributesBoost(ship: Ship): boolean {
+    return ship.allAttributesBoostUntilMs > this.clockMs;
+  }
+
+  private shipUpgradeRank(ship: Ship, attribute: UpgradeAttribute): number {
+    const boost = this.hasAllAttributesBoost(ship) && attribute !== "cannonPattern"
+      ? ALL_ATTRIBUTES_RANK_BONUS
+      : 0;
+    return Math.min(ship.upgrades[attribute] + boost, UPGRADE_MAX_RANKS[attribute] ?? Infinity);
+  }
+
+  private shipUpgradeValue(ship: Ship, attribute: UpgradeAttribute): number {
+    return upgradeValue(attribute, this.shipUpgradeRank(ship, attribute));
+  }
+
+  private expireAttributeBoosts(): void {
+    for (const ship of this.ships.values()) {
+      if (ship.allAttributesBoostUntilMs === 0 || this.hasAllAttributesBoost(ship)) continue;
+      ship.allAttributesBoostUntilMs = 0;
+      ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
+      ship.hp = Math.min(ship.hp, ship.maxHp);
+    }
+  }
+
   private collectUpgradeDrop(index: number, ship: Ship): void {
+    const drop = this.upgradeDrops[index];
+    if (drop.kind === "allAttributes") {
+      this.upgradeDrops.splice(index, 1);
+      const alreadyBoosted = this.hasAllAttributesBoost(ship);
+      ship.allAttributesBoostUntilMs = this.clockMs + ALL_ATTRIBUTES_DURATION_MS;
+      if (!alreadyBoosted) {
+        const previousMaxHp = ship.maxHp;
+        ship.maxHp = this.shipUpgradeValue(ship, "hull");
+        ship.hp = Math.min(ship.maxHp, ship.hp + ship.maxHp - previousMaxHp);
+      }
+      return;
+    }
+
     const attributes = (Object.keys(UPGRADE_DEFINITIONS) as UpgradeAttribute[])
       .filter((attribute) => attribute !== "cannonPattern");
     const decreaseOptions = attributes.filter((attribute) => ship.upgrades[attribute] > 0);
@@ -1047,7 +1131,7 @@ export class Game {
     ship.upgrades[decreased]--;
     ship.upgrades[increased] += 2;
     if (decreased === "hull" || increased === "hull") {
-      ship.maxHp = upgradeValue("hull", ship.upgrades.hull);
+      ship.maxHp = this.shipUpgradeValue(ship, "hull");
       ship.hp = Math.min(ship.maxHp, ship.hp + Math.max(0, ship.maxHp - previousMaxHp));
     }
   }
@@ -1117,17 +1201,17 @@ export class Game {
   }
 
   private boostTime(ship: Ship, dt: number): number {
-    const repeat = ship.input.boost && ship.upgrades.boostRecharge > STARTING_UPGRADE_RANK;
+    const repeat = ship.input.boost && this.shipUpgradeRank(ship, "boostRecharge") > STARTING_UPGRADE_RANK;
     if ((ship.boostPressed || repeat) && ship.boostCharge === 1) ship.boosting = true;
     ship.boostPressed = false;
     if (!ship.boosting) {
-      const recharge = upgradeValue("boostRecharge", ship.upgrades.boostRecharge) / 100;
+      const recharge = this.shipUpgradeValue(ship, "boostRecharge") / 100;
       ship.boostCharge = Math.min(1, ship.boostCharge + recharge * dt);
       if (ship.boostCharge > 1 - TIME_EPSILON) ship.boostCharge = 1;
       return 0;
     }
 
-    const duration = upgradeValue("boostDuration", ship.upgrades.boostDuration);
+    const duration = this.shipUpgradeValue(ship, "boostDuration");
     const remaining = ship.boostCharge * duration;
     const activeTime = Math.min(dt, remaining);
     ship.boostCharge = Math.max(0, (remaining - dt) / duration);
@@ -1153,7 +1237,7 @@ export class Game {
         pos: { ...pos },
         vx: Math.cos(angle) * SHOT_SPEED,
         vy: Math.sin(angle) * SHOT_SPEED,
-        damage: upgradeValue("shotDamage", s.upgrades.shotDamage),
+        damage: this.shipUpgradeValue(s, "shotDamage"),
         remaining: SHOT_LIFETIME,
       });
     }
@@ -1163,7 +1247,7 @@ export class Game {
   private move(dt: number): void {
     for (const s of this.ships.values()) {
       if (s.hp > 0) {
-        s.angle += s.input.turn * upgradeValue("handling", s.upgrades.handling) * dt;
+        s.angle += s.input.turn * this.shipUpgradeValue(s, "handling") * dt;
         const canFire = !s.weaponSwitch && !this.isInTeamBase(s);
         const trigger = (s.input.fire || s.firePressed) && canFire;
         if (!canFire || s.weapon !== "cannon") s.followUpIn = undefined;
@@ -1175,7 +1259,7 @@ export class Game {
         } else if (trigger && s.weapon === "cannon" && s.shotCooldown <= TIME_EPSILON && s.followUpIn === undefined) {
           this.fireCannon(s, s.cannonMode === "spread");
           if (s.cannonMode === "double") s.followUpIn = CANNON_DOUBLE_DELAY;
-          s.shotCooldown = 1 / upgradeValue("fireRate", s.upgrades.fireRate);
+          s.shotCooldown = 1 / this.shipUpgradeValue(s, "fireRate");
         }
       }
       s.firePressed = false;
@@ -1184,9 +1268,9 @@ export class Game {
       if (s.hp <= 0) continue;
       s.throttle = nextThrottle(s.throttle, s.input.thrust, dt);
       const boostTime = this.boostTime(s, dt);
-      const normalSpeed = upgradeValue("speed", s.upgrades.speed);
+      const normalSpeed = this.shipUpgradeValue(s, "speed");
       const previousSpeed = Math.hypot(s.vx, s.vy);
-      const engineThrust = s.input.thrust ? upgradeValue("engine", s.upgrades.engine) * s.throttle : 0;
+      const engineThrust = s.input.thrust ? this.shipUpgradeValue(s, "engine") * s.throttle : 0;
       const acceleration = engineThrust * dt + BOOST_THRUST * boostTime;
       if (acceleration > 0) {
         s.vx += Math.cos(s.angle) * acceleration;
@@ -1198,12 +1282,12 @@ export class Game {
       const speed = Math.hypot(s.vx, s.vy);
       let maxSpeed = normalSpeed;
       if (boostTime > 0) {
-        maxSpeed += upgradeValue("boostSpeed", s.upgrades.boostSpeed);
+        maxSpeed += this.shipUpgradeValue(s, "boostSpeed");
         s.boostCoasting = true;
       } else if (s.boostCoasting) {
         // Normal thrust cannot sustain the overspeed. Decay only the surplus above the normal cap.
         const surplus = Math.min(speed, previousSpeed) - normalSpeed;
-        const duration = upgradeValue("boostDuration", s.upgrades.boostDuration);
+        const duration = this.shipUpgradeValue(s, "boostDuration");
         const remaining = surplus * Math.exp(-BOOST_SPEED_DECAY * STOCK_BOOST_DURATION / duration * dt);
         s.boostCoasting = remaining > 1;
         if (s.boostCoasting) maxSpeed += remaining;
@@ -1239,7 +1323,7 @@ export class Game {
       const relativeVy = ship.vy - asteroid.vy;
       const closingSpeed = relativeVx * dx + relativeVy * dy;
       const breaksRock = boosting && !asteroid.indomitable &&
-        ship.upgrades.boostSpeed > STARTING_UPGRADE_RANK &&
+        this.shipUpgradeRank(ship, "boostSpeed") > STARTING_UPGRADE_RANK &&
         closingSpeed <= -ROCK_RAM_SPEED && ship.vx * dx + ship.vy * dy <= -ROCK_RAM_SPEED;
       if (closingSpeed < 0) {
         const restitution = asteroid.indomitable ? IAO_RESTITUTION : 0.6;
