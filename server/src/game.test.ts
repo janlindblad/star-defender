@@ -74,23 +74,25 @@ test("turn input updates the ship heading once before firing", () => {
   assert.ok(game.shotsFor("a")[0].pos.y > 2048);
 });
 
-test("turrets aim independently of steering and fire a short press between ticks", () => {
+test("turret aim turns with the hull and fires on a short press between ticks", () => {
   const game = new Game();
   clearAsteroids(game);
   game.addShip("a", "A", { x: 100, y: 100, angle: 0 }, "red");
 
-  const aiming = { ...firing, fire: false, turn: 1, aimAngle: -Math.PI / 2 } as const;
+  const aiming = { ...firing, fire: false, turn: 1, aimOffset: -Math.PI / 2 } as const;
   game.setInput("a", aiming);
   game.step(1 / 30);
   assert.ok(shipOf(game, "a").angle > 0);
-  assert.equal(shipOf(game, "a").aimAngle, aiming.aimAngle);
+  const heading = shipOf(game, "a").angle;
+  assert.equal(shipOf(game, "a").aimOffset, aiming.aimOffset);
   assert.deepEqual(game.shotsFor("a"), []);
 
-  game.setInput("a", { ...aiming, fire: true });
-  game.setInput("a", aiming);
+  const stopTurning = { ...aiming, turn: 0 } as const;
+  game.setInput("a", { ...stopTurning, fire: true });
+  game.setInput("a", stopTurning);
   game.step(1 / 30);
   const [shot] = game.shotsFor("a");
-  assert.equal(shot.pos.x, 100);
+  assert.ok(Math.abs(Math.atan2(shot.pos.y - 100, shot.pos.x - 100) - (heading + aiming.aimOffset)) < 1e-9);
   assert.ok(shot.pos.y < 100 - SHIP_RADIUS);
   for (let i = 0; i < 31; i++) game.step(1 / 30);
   assert.deepEqual(game["shots"].map(({ id }) => id), [shot.id]);
@@ -251,6 +253,8 @@ test("players start at rank ten and spend skillpoints on uncapped upgrades in th
     skillPoints: 6,
     upgrades: { hull: 10, engine: 10, handling: 10, speed: 10, fireRate: 10, shotDamage: 10 },
     inBase: true,
+    weapon: "cannon",
+    missiles: 10,
   });
   const ship = game["ships"].get("pilot")!;
   assert.equal(ship.maxHp, 75);
@@ -267,8 +271,10 @@ test("shot damage and fire rate upgrades affect shots", () => {
   const game = new Game();
   clearAsteroids(game);
   game.addShip("pilot", "Pilot", { angle: 0 }, "red");
-  game.addShip("target", "Target", { x: redBase.x + 300, y: redBase.y }, "blue");
+  game.addShip("target", "Target", { x: redBase.x + 600, y: redBase.y }, "blue");
   assert.equal(game.upgrade("pilot", "shotDamage"), undefined);
+  // Weapons are offline inside the home base, so fire from just outside it.
+  game["ships"].get("pilot")!.x = redBase.x + 300;
   game.setInput("pilot", firing);
   game.step(0.5);
   assert.equal(shipOf(game, "target").hp, 59);
@@ -277,6 +283,7 @@ test("shot damage and fire rate upgrades affect shots", () => {
   clearAsteroids(rapid);
   rapid.addShip("pilot", "Pilot", { angle: 0 }, "red");
   assert.equal(rapid.upgrade("pilot", "fireRate"), undefined);
+  rapid["ships"].get("pilot")!.x = redBase.x + 300;
   rapid.setInput("pilot", firing);
   rapid.step(0.6);
   assert.equal(rapid["shots"].length, 1);
@@ -931,4 +938,168 @@ test("a destroyed ship's engine is switched off", () => {
   assert.ok(shipOf(game, "a").throttle > 0.5);
   game["damage"](game["ships"].get("a")!, 1000);
   assert.equal(shipOf(game, "a").throttle, 0);
+});
+
+function addRock(game: Game, x: number, y: number, radius: number): void {
+  const rock = game["createAsteroid"]({ radius }, { x, y });
+  rock.vx = 0;
+  rock.vy = 0;
+  game["asteroids"].push(rock);
+}
+
+/** Spawns a pilot in the red base, picks a weapon there, then moves it to (x, y). */
+function armed(game: Game, id: string, weapon: "cannon" | "laser" | "missile", x: number, y: number): void {
+  game.addShip(id, id, { angle: 0 }, "red");
+  assert.equal(game.selectWeapon(id, weapon), undefined);
+  const ship = game["ships"].get(id)!;
+  ship.x = x;
+  ship.y = y;
+}
+
+test("weapons are picked only in the home base, stay picked after respawning, and never fire inside it", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("pilot", "Pilot", { angle: 0 }, "red");
+  for (const weapon of ["cannon", "laser", "missile"] as const) {
+    assert.equal(game.selectWeapon("pilot", weapon), undefined);
+    game.setInput("pilot", firing);
+    game.step(1 / 30);
+    assert.deepEqual([game["shots"].length, game["missiles"].length, game["beams"].length], [0, 0, 0], weapon);
+  }
+  assert.equal(game.progressionFor("pilot")?.missiles, 10);
+
+  const ship = game["ships"].get("pilot")!;
+  ship.x = redBase.x + TEAM_BASE_RADIUS + 100;
+  assert.equal(game.selectWeapon("pilot", "laser"), "outside-base");
+  game["damage"](ship, ship.hp);
+  game.step(4);
+  assert.equal(game.progressionFor("pilot")?.weapon, "missile");
+});
+
+test("the home base repairs hit points over time and restocks missiles", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("pilot", "Pilot", {}, "red");
+  const ship = game["ships"].get("pilot")!;
+  ship.hp = 10;
+  ship.missiles = 0;
+  game.step(1);
+  assert.ok(Math.abs(ship.hp - 17.5) < 1e-9, "10% of 75 hp per second");
+  assert.equal(ship.missiles, 10);
+  game.step(20);
+  assert.equal(ship.hp, ship.maxHp);
+});
+
+test("a held laser hits instantly every tick, out to about a screen width", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  armed(game, "pilot", "laser", 1200, 2048);
+  game.addShip("near", "Near", { x: 2100, y: 2048 }, "blue");
+  game.setInput("pilot", firing);
+  game.step(1 / 30);
+  const [beam] = game.beamsFor("pilot");
+  assert.equal(beam.points.length, 2);
+  assert.ok(Math.abs(beam.points[1].x - (2100 - SHIP_RADIUS)) < 1e-6);
+  const dps = 15 * 0.75;
+  assert.ok(Math.abs(shipOf(game, "near").hp - Math.ceil(75 - dps / 30)) < 1e-9);
+  for (let i = 0; i < 29; i++) game.step(1 / 30);
+  assert.ok(Math.abs(game["ships"].get("near")!.hp - (75 - dps)) < 1e-6, "damage over time while fire is held");
+
+  game["ships"].get("near")!.x = 2200;
+  game.step(1 / 30);
+  const [missed] = game.beamsFor("pilot");
+  assert.ok(Math.abs(missed.points[1].x - (1200 + SHIP_RADIUS + 900)) < 1e-6);
+  assert.ok(Math.abs(game["ships"].get("near")!.hp - (75 - dps)) < 1e-6);
+
+  game.setInput("pilot", { ...firing, fire: false });
+  game.step(1 / 30);
+  assert.deepEqual(game.beamsFor("pilot"), []);
+});
+
+test("a laser bounces off rocks without breaking them, losing 25% per bounce, at most twice", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  armed(game, "pilot", "laser", 1500, 2048);
+  addRock(game, 1700, 2048, 40);
+  game.addShip("behind", "Behind", { x: 1300, y: 2048 }, "blue");
+  game.setInput("pilot", firing);
+  game.step(1 / 30);
+  assert.equal(game["asteroids"].length, 1);
+  assert.deepEqual(game.beamsFor("pilot")[0].points.map((p) => Math.round(p.x)), [1532, 1660, 1332]);
+  assert.ok(Math.abs(game["ships"].get("behind")!.hp - (75 - (11.25 * 0.75) / 30)) < 1e-9);
+
+  game.removeShip("behind");
+  addRock(game, 1300, 2048, 40);
+  game.step(1 / 30);
+  assert.equal(game["asteroids"].length, 2);
+  assert.deepEqual(game.beamsFor("pilot")[0].points.map((p) => Math.round(p.x)), [1532, 1660, 1340, 1660]);
+});
+
+test("one steerable missile at a time explodes on impact, hurting everything nearby", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  armed(game, "pilot", "missile", 1200, 2048);
+  game.addShip("enemy", "Enemy", { x: 1600, y: 2048 }, "blue");
+  game.addShip("mate", "Mate", { x: 1600, y: 2148 }, "red");
+  addRock(game, 1600, 1958, 30);
+  const rockId = game["asteroids"][0].id;
+  game.setInput("pilot", firing);
+  game.step(1 / 30);
+  game.step(1 / 30);
+  assert.equal(game.missilesFor("pilot").length, 1, "only one missile in flight");
+  assert.equal(game.progressionFor("pilot")?.missiles, 9);
+  game.setInput("pilot", { ...firing, fire: false });
+  for (let i = 0; i < 30; i++) game.step(1 / 30);
+
+  assert.deepEqual(game.missilesFor("pilot"), []);
+  assert.equal(game["ships"].get("enemy")!.hp, 30, "45 damage: three times the shot damage");
+  assert.equal(game["ships"].get("mate")!.hp, 30, "the blast spares nobody");
+  assert.equal(game["ships"].get("pilot")!.hp, 75, "out of reach");
+  assert.ok(
+    game["asteroids"].every((a) => a.id !== rockId),
+    "the small rock broke (and respawned elsewhere)",
+  );
+  assert.ok(game.explosionsFor("pilot").some((e) => e.kind === "missile"));
+});
+
+test("a missile adds its ship's forward speed so the ship does not trail into the blast", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  armed(game, "pilot", "missile", 1200, 2048);
+  const ship = game["ships"].get("pilot")!;
+  ship.vx = 300;
+  game.setInput("pilot", firing);
+  game.step(1 / 30);
+  assert.equal(game["missiles"][0].speed, 450 + 300);
+});
+
+test("X / Z steer the missile at a limited turn rate", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  armed(game, "pilot", "missile", 1200, 2048);
+  game.setInput("pilot", { ...firing, steer: 1 });
+  game.step(1 / 30);
+  game.setInput("pilot", { ...firing, fire: false, steer: 1 });
+  const launched = game.missilesFor("pilot")[0].angle;
+  game.step(0.5);
+  assert.ok(Math.abs(game.missilesFor("pilot")[0].angle - launched - 0.8) < 1e-9);
+});
+
+test("team base shields protect ships inside them from missile blasts", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  const blueBase = TEAM_BASES.find((base) => base.team === "blue")!;
+  const dx = wrapDelta(blueBase.x - redBase.x, WORLD_WIDTH);
+  const dy = wrapDelta(blueBase.y - redBase.y, WORLD_HEIGHT);
+  const length = Math.hypot(dx, dy);
+  const [ux, uy] = [-dx / length, -dy / length]; // from the blue base toward the red one
+  armed(game, "pilot", "missile", blueBase.x + ux * 400, blueBase.y + uy * 400);
+  game.addShip("guard", "Guard", { x: blueBase.x + ux * 200, y: blueBase.y + uy * 200 }, "blue");
+  const aimOffset = Math.atan2(-uy, -ux);
+  game.setInput("pilot", { ...firing, aimOffset });
+  game.step(1 / 30);
+  game.setInput("pilot", { ...firing, fire: false, aimOffset });
+  for (let i = 0; i < 15; i++) game.step(1 / 30);
+  assert.deepEqual(game.missilesFor("pilot"), []);
+  assert.equal(game["ships"].get("guard")!.hp, 75);
 });

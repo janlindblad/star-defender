@@ -8,6 +8,7 @@ import {
   TICK_RATE,
   isTeamColor,
   isUpgradeAttribute,
+  isWeaponType,
   type ClientMessage,
   type InputState,
   type ServerMessage,
@@ -61,15 +62,26 @@ function parseMessage(data: unknown): ClientMessage | undefined {
   if (msg?.type === "refund" && isUpgradeAttribute(msg.attribute)) {
     return { type: "refund", attribute: msg.attribute };
   }
+  if (msg?.type === "weapon" && isWeaponType(msg.weapon)) {
+    return { type: "weapon", weapon: msg.weapon };
+  }
   if (
     msg?.type === "input" &&
     typeof msg.thrust === "boolean" &&
     typeof msg.fire === "boolean" &&
-    (msg.aimAngle === undefined ||
-      (typeof msg.aimAngle === "number" && Math.abs(msg.aimAngle) <= Math.PI)) &&
-    (msg.turn === -1 || msg.turn === 0 || msg.turn === 1)
+    (msg.aimOffset === undefined ||
+      (typeof msg.aimOffset === "number" && Math.abs(msg.aimOffset) <= Math.PI)) &&
+    (msg.turn === -1 || msg.turn === 0 || msg.turn === 1) &&
+    (msg.steer === undefined || msg.steer === -1 || msg.steer === 0 || msg.steer === 1)
   ) {
-    return { type: "input", thrust: msg.thrust, turn: msg.turn, fire: msg.fire, aimAngle: msg.aimAngle };
+    return {
+      type: "input",
+      thrust: msg.thrust,
+      turn: msg.turn,
+      fire: msg.fire,
+      aimOffset: msg.aimOffset,
+      steer: msg.steer,
+    };
   }
   return undefined;
 }
@@ -105,9 +117,17 @@ wss.on("connection", (ws) => {
           ? { type: "refund-result", attribute: msg.attribute, success: false, reason }
           : { type: "refund-result", attribute: msg.attribute, success: true },
       );
+    } else if (msg.type === "weapon" && players.has(id)) {
+      const reason = game.selectWeapon(id, msg.weapon);
+      send(
+        ws,
+        reason
+          ? { type: "weapon-result", weapon: msg.weapon, success: false, reason }
+          : { type: "weapon-result", weapon: msg.weapon, success: true },
+      );
     } else if (msg.type === "input" && players.has(id)) {
-      const { thrust, turn, fire, aimAngle } = msg;
-      const input: InputState = { thrust, turn, fire, aimAngle };
+      const { thrust, turn, fire, aimOffset, steer } = msg;
+      const input: InputState = { thrust, turn, fire, aimOffset, steer };
       game.setInput(id, input);
     }
   });
@@ -139,6 +159,8 @@ setInterval(() => {
       asteroids: game.asteroidsFor(id),
       explosions: game.explosionsFor(id),
       shots: game.shotsFor(id),
+      missiles: game.missilesFor(id),
+      beams: game.beamsFor(id),
       respawnIn: game.respawnIn(id),
       player,
     });

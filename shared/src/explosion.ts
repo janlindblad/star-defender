@@ -8,6 +8,7 @@ export const EXPLOSION_DURATION_MS: Record<ExplosionKind, number> = {
   rockBreak: 1500,
   ricochet: 400,
   bump: 800,
+  missile: 1200,
 };
 
 /** Furthest distance from its center at which any part of any explosion is drawn. */

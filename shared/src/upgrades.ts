@@ -6,6 +6,7 @@ import {
   SHOT_DAMAGE,
   SHOT_FIRE_RATE,
 } from "./world";
+import type { WeaponType } from "./weapons";
 
 export const STARTING_SKILL_POINTS = 6;
 export const STARTING_UPGRADE_RANK = 10;
@@ -27,6 +28,10 @@ export interface PlayerProgression {
   skillPoints: number;
   upgrades: UpgradeRanks;
   inBase: boolean;
+  /** The weapon chosen in the home base; kept for the rest of the game. */
+  weapon: WeaponType;
+  /** Missiles left to fire. */
+  missiles: number;
 }
 
 export type UpgradeFailureReason = "outside-base" | "no-points";
