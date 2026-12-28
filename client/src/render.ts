@@ -29,7 +29,9 @@ import {
 import { drawExplosion } from "./explosion";
 import { drawCore, interpolateCore, respawnMessage } from "./core";
 import { interpolateAsteroid, interpolateMissile, interpolatePosition, interpolateShip } from "./interpolation";
+import { stationLightsOn, unlitStationSvg } from "./station";
 import stationUrl from "../../assets/station.svg";
+import stationSvg from "../../assets/station.svg?raw";
 import {
   SHIP_SPRITE_HEIGHT,
   SHIP_SPRITE_WIDTH,
@@ -57,6 +59,8 @@ const CANNON_LIGHTS = [
 ] as const;
 const stationImage = new Image();
 stationImage.src = stationUrl;
+const unlitStationImage = new Image();
+unlitStationImage.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(unlitStationSvg(stationSvg))}`;
 
 interface Snapshot {
   time: number;
@@ -479,8 +483,9 @@ export class Renderer {
       const y = wrapDelta(base.y - camY, WORLD_HEIGHT);
       const color = TEAM_COLORS[base.team];
       const state = bases.find((entry) => entry.team === base.team);
-      if (stationImage.complete && stationImage.naturalWidth > 0) {
-        ctx.drawImage(stationImage, x - STATION_SIZE / 2, y - STATION_SIZE / 2, STATION_SIZE, STATION_SIZE);
+      const image = stationLightsOn(state?.powered) ? stationImage : unlitStationImage;
+      if (image.complete && image.naturalWidth > 0) {
+        ctx.drawImage(image, x - STATION_SIZE / 2, y - STATION_SIZE / 2, STATION_SIZE, STATION_SIZE);
       }
       if (state && state.shield > 0) {
         ctx.beginPath();
@@ -556,6 +561,7 @@ export class Renderer {
       const y = wrapDelta(base.y - me.pos.y, WORLD_HEIGHT);
       if (Math.max(Math.abs(x), Math.abs(y)) > half + STATION_SIZE / 2 + 250) continue;
       const state = bases.find((entry) => entry.team === base.team);
+      if (!stationLightsOn(state?.powered)) continue;
       const color = TEAM_COLORS[base.team];
       ctx.save();
       ctx.translate(x, y);

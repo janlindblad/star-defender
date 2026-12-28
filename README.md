@@ -107,7 +107,7 @@ speed with twice a starting player's bullet damage. The station's docking bays r
 
 Every base has an indestructible energy core. After breaching an enemy shield and armor, approach a core and press
 **E** at the **Tow (E)** prompt. Tow it into your own base and press **E** at **Deposit (E)**. A base without its own
-core cannot fire its cannons or spawn players. A destroyed or disconnected towing ship drops the core at its location;
+core cannot fire its cannons or spawn players, and its lights go out until the core returns. A destroyed or disconnected towing ship drops the core at its location;
 any team can tow it. Returning your own core restores your shield and armor.
 
 Each enemy core deposited grants 10 skill points to each player currently on the team, once per core per team. While

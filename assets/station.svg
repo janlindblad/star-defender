@@ -38,23 +38,23 @@
     <path d="M158 177h47v36h-47zM307 177h47v36h-47zM158 299h47v36h-47zM307 299h47v36h-47z"/>
     <path d="M181.5 177v36m-23.5-18h47M330.5 177v36m-23.5-18h47M181.5 299v36m-23.5-18h47M330.5 299v36m-23.5-18h47" opacity=".5"/>
   </g>
-  <g fill="none" stroke="#98dff5" stroke-width="2" opacity=".8">
+  <g class="station-light" fill="none" stroke="#98dff5" stroke-width="2" opacity=".8">
     <path d="M234 170v52m44-52v52M234 290v52m44-52v52"/>
     <path d="M223 240h66M223 272h66" stroke-dasharray="7 7"/>
   </g>
   <circle cx="256" cy="256" r="20" fill="#182b38" stroke="#7896a3" stroke-width="3"/>
-  <circle cx="256" cy="256" r="10" fill="url(#core)"/>
+  <circle class="station-light" cx="256" cy="256" r="10" fill="url(#core)"/>
 
   <!-- Recessed hangar entrances and blue approach lights. -->
   <g fill="#101c29" stroke="#7d95a2" stroke-width="3">
     <path d="M222 102h68v28h-68zM222 382h68v28h-68z"/>
     <path d="M102 222h28v68h-28zM382 222h28v68h-28z"/>
   </g>
-  <g fill="none" stroke="#66dbff" stroke-width="4">
+  <g class="station-light" fill="none" stroke="#66dbff" stroke-width="4">
     <path d="M226 130v-22h60v22M226 382v22h60v-22"/>
     <path d="M130 226h-22v60h22M382 226h22v60h-22"/>
   </g>
-  <g fill="#83e7ff">
+  <g class="station-light" fill="#83e7ff">
     <path d="M183 91h28v4h-28zM301 91h28v4h-28zM183 417h28v4h-28zM301 417h28v4h-28z"/>
     <path d="M91 183h4v28h-4zM91 301h4v28h-4zM417 183h4v28h-4zM417 301h4v28h-4z"/>
   </g>
@@ -66,7 +66,7 @@
     <path d="M191 40h130M191 54h130M191 472h130M191 458h130"/>
     <path d="M134 93l15 18m229-18-15 18M134 419l15-18m229 18-15-18"/>
   </g>
-  <g fill="#ffc16b">
+  <g class="station-light" fill="#ffc16b">
     <circle cx="48" cy="141" r="3"/><circle cx="464" cy="141" r="3"/>
     <circle cx="48" cy="371" r="3"/><circle cx="464" cy="371" r="3"/>
     <circle cx="208" cy="27" r="3"/><circle cx="304" cy="27" r="3"/>
