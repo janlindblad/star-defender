@@ -1,5 +1,7 @@
 import {
   MAX_HP,
+  TEAM_BASE_RADIUS,
+  TEAM_BASES,
   TEAM_COLORS,
   VIEW_SIZE,
   WORLD_HEIGHT,
@@ -146,9 +148,31 @@ export class Renderer {
 
     const cam = me.pos;
     this.drawBackground(cam.x, cam.y);
+    this.drawTeamBases(cam.x, cam.y);
     for (const asteroid of asteroids) this.drawAsteroid(asteroid, cam.x, cam.y);
     for (const s of ships) this.drawShip(s, cam.x, cam.y);
     this.drawHud(me);
+  }
+
+  private drawTeamBases(camX: number, camY: number): void {
+    const { ctx } = this;
+    for (const base of TEAM_BASES) {
+      const x = wrapDelta(base.x - camX, WORLD_WIDTH);
+      const y = wrapDelta(base.y - camY, WORLD_HEIGHT);
+      const color = TEAM_COLORS[base.team];
+      ctx.beginPath();
+      ctx.arc(x, y, TEAM_BASE_RADIUS, 0, Math.PI * 2);
+      ctx.fillStyle = `${color}18`;
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 5;
+      ctx.stroke();
+
+      ctx.fillStyle = color;
+      ctx.font = "bold 16px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${base.team.toUpperCase()} TEAM BASE`, x, y - TEAM_BASE_RADIUS + 30);
+    }
   }
 
   private drawBackground(camX: number, camY: number): void {
@@ -202,7 +226,7 @@ export class Renderer {
     ctx.translate(x, y);
     ctx.rotate(s.angle);
     ctx.beginPath();
-    ctx.moveTo(18, 0);
+    ctx.moveTo(16, 0);
     ctx.lineTo(-12, 11);
     ctx.lineTo(-6, 0);
     ctx.lineTo(-12, -11);
@@ -239,9 +263,9 @@ export class Renderer {
     ctx.beginPath();
     for (let i = 0; i < points; i++) {
       const angle = (i / points) * Math.PI * 2;
-      const variation = 0.78 + hash(seed + i * 31, seed - i * 17) * 0.32;
-      const px = Math.cos(angle) * asteroid.radius * variation;
-      const py = Math.sin(angle) * asteroid.radius * variation;
+      const variation = 0.78 + hash(seed + i * 31, seed - i * 17) * 0.22;
+      const px = Math.cos(angle) * (asteroid.radius - 1) * variation;
+      const py = Math.sin(angle) * (asteroid.radius - 1) * variation;
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }
@@ -265,12 +289,15 @@ export class Renderer {
 
     if (me.hp <= 0) {
       ctx.textAlign = "center";
-      ctx.fillStyle = "#f66";
-      ctx.font = "bold 36px system-ui, sans-serif";
-      ctx.fillText("Destroyed", 0, -10);
+      const countdown = this.respawnIn ?? 0;
+      if (countdown > 0) {
+        ctx.fillStyle = "#f66";
+        ctx.font = "bold 36px system-ui, sans-serif";
+        ctx.fillText("Destroyed", 0, -10);
+      }
       ctx.fillStyle = "#fff";
       ctx.font = "18px system-ui, sans-serif";
-      ctx.fillText(`Respawning in ${this.respawnIn ?? 0} s`, 0, 24);
+      ctx.fillText(countdown > 0 ? `Respawning in ${countdown} s` : "Waiting for a clear spawn at your base", 0, 24);
     }
   }
 }

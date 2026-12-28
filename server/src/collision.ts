@@ -1,3 +1,14 @@
+import {
+  TEAM_BASE_RADIUS,
+  TEAM_BASES,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+  wrap,
+  wrapDelta,
+  type TeamColor,
+  type Vec2,
+} from "@star-defender/shared";
+
 /** Base damage at the reference impact speed, by where on the ship's own hull the contact is. */
 const NOSE_DAMAGE = 5;
 const SIDE_DAMAGE = 15;
@@ -21,4 +32,50 @@ export function hullDamage(theta: number): number {
 
 export function impactDamage(theta: number, impactSpeed: number): number {
   return hullDamage(theta) * Math.min(impactSpeed / REFERENCE_IMPACT_SPEED, MAX_SPEED_FACTOR);
+}
+
+export function moveAgainstBases(
+  pos: Vec2,
+  body: { vx: number; vy: number },
+  radius: number,
+  dx: number,
+  dy: number,
+  team?: TeamColor,
+): void {
+  const reach = TEAM_BASE_RADIUS + radius;
+  const travelSquared = dx * dx + dy * dy;
+  for (const base of TEAM_BASES) {
+    if (base.team === team) continue;
+    const x = wrapDelta(pos.x - base.x, WORLD_WIDTH);
+    const y = wrapDelta(pos.y - base.y, WORLD_HEIGHT);
+    const gap = x * x + y * y - reach * reach;
+    let t = 0;
+    if (gap > 0) {
+      // Sweep the center against the expanded shield, including glancing hits.
+      const approach = x * dx + y * dy;
+      const discriminant = approach * approach - travelSquared * gap;
+      if (approach >= 0 || discriminant <= 0) continue;
+      t = gap / (-approach + Math.sqrt(discriminant));
+      if (t > 1) continue;
+    } else if (gap === 0 && x * dx + y * dy >= 0) {
+      continue;
+    }
+
+    const contactX = x + dx * t;
+    const contactY = y + dy * t;
+    const distance = Math.hypot(contactX, contactY);
+    const nx = distance > 0 ? contactX / distance : 1;
+    const ny = distance > 0 ? contactY / distance : 0;
+    const inwardSpeed = body.vx * nx + body.vy * ny;
+    if (inwardSpeed < 0) {
+      body.vx -= 2 * inwardSpeed * nx;
+      body.vy -= 2 * inwardSpeed * ny;
+    }
+    // Stay just outside the shield to keep roundoff from trapping outward motion.
+    pos.x = wrap(base.x + nx * (reach + 1e-9), WORLD_WIDTH);
+    pos.y = wrap(base.y + ny * (reach + 1e-9), WORLD_HEIGHT);
+    return;
+  }
+  pos.x = wrap(pos.x + dx, WORLD_WIDTH);
+  pos.y = wrap(pos.y + dy, WORLD_HEIGHT);
 }

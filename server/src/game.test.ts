@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { WORLD_HEIGHT, WORLD_WIDTH, wrapDelta } from "@star-defender/shared";
+import { TEAM_BASES, TEAM_BASE_RADIUS, WORLD_HEIGHT, WORLD_WIDTH, wrapDelta } from "@star-defender/shared";
 import { Game } from "./game";
 import { hullDamage } from "./collision";
 
@@ -13,6 +13,87 @@ function shipOf(game: Game, id: string) {
 function clearAsteroids(game: Game): void {
   (game as any).asteroids.length = 0;
 }
+
+const redBase = TEAM_BASES.find((base) => base.team === "red")!;
+
+test("teammates join at non-overlapping positions inside their own shield, waiting if full", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  const spawned = [];
+  for (let i = 0; i < 100; i++) {
+    const id = String(i);
+    game.addShip(id, "Pilot", {}, "red");
+    const ship = shipOf(game, id);
+    if (ship.hp === 0) {
+      assert.ok(spawned.length > 1);
+      assert.equal(game.respawnIn(id), 0);
+      game.removeShip("0");
+      game.step(1 / 30);
+      assert.equal(shipOf(game, id).hp, 100);
+      assert.deepEqual(shipOf(game, id).pos, spawned[0]);
+      return;
+    }
+    const { pos } = ship;
+    assert.ok(Math.hypot(pos.x - redBase.x, pos.y - redBase.y) + 16 <= TEAM_BASE_RADIUS);
+    for (const other of spawned) assert.ok(Math.hypot(pos.x - other.x, pos.y - other.y) >= 32);
+    spawned.push(pos);
+  }
+  assert.fail("expected the shield to run out of spawn spots");
+});
+
+test("enemy ships reflect elastically while teammates can cross the shield both ways", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  const reach = TEAM_BASE_RADIUS + 16;
+  game.addShip("enemy", "Enemy", { x: redBase.x + reach, y: redBase.y, vx: -300, vy: 100 }, "blue");
+  game.addShip("entering", "Entering", { x: redBase.x - reach - 1, y: redBase.y, vx: 300 }, "red");
+  game.addShip("leaving", "Leaving", { x: redBase.x, y: redBase.y + TEAM_BASE_RADIUS - 1, vy: 300 }, "red");
+
+  const dt = 1 / 120;
+  game.step(dt);
+  const enemy = game["ships"].get("enemy")!;
+  const drag = 1 - 0.4 * dt;
+  assert.ok(Math.abs(enemy.vx - 300 * drag) < 1e-9);
+  assert.ok(Math.abs(enemy.vy - 100 * drag) < 1e-9);
+  assert.ok(Math.hypot(enemy.x - redBase.x, enemy.y - redBase.y) >= reach);
+  assert.equal(enemy.hp, 100);
+  assert.ok(shipOf(game, "entering").pos.x > redBase.x - reach);
+  assert.ok(shipOf(game, "leaving").pos.y > redBase.y + TEAM_BASE_RADIUS);
+});
+
+test("a glancing ship bounces even if both ends of its movement would be outside the shield", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  const reach = TEAM_BASE_RADIUS + 16;
+  game.addShip("enemy", "Enemy", { x: redBase.x - 2, y: redBase.y + reach - 0.005, vx: 500 }, "blue");
+  game.step(1 / 120);
+  const enemy = game["ships"].get("enemy")!;
+  assert.ok(enemy.vy > 0);
+  assert.ok(Math.hypot(enemy.x - redBase.x, enemy.y - redBase.y) >= reach);
+});
+
+test("asteroids start outside every shield and rebound without losing speed", () => {
+  const game = new Game();
+  const asteroids = game["asteroids"];
+  for (const { pos, radius } of asteroids) {
+    for (const base of TEAM_BASES) {
+      const dx = wrapDelta(pos.x - base.x, WORLD_WIDTH);
+      const dy = wrapDelta(pos.y - base.y, WORLD_HEIGHT);
+      assert.ok(Math.hypot(dx, dy) >= TEAM_BASE_RADIUS + radius);
+    }
+  }
+
+  asteroids.length = 1;
+  const asteroid = asteroids[0];
+  const reach = TEAM_BASE_RADIUS + asteroid.radius;
+  asteroid.pos = { x: redBase.x + reach + 0.1, y: redBase.y };
+  asteroid.vx = -20;
+  asteroid.vy = 10;
+  game.step(1 / 120);
+  assert.ok(asteroid.vx > 0);
+  assert.ok(Math.abs(Math.hypot(asteroid.vx, asteroid.vy) - Math.hypot(20, 10)) < 1e-9);
+  assert.ok(Math.hypot(asteroid.pos.x - redBase.x, asteroid.pos.y - redBase.y) >= reach);
+});
 
 test("a ship flying past the world edge reappears on the opposite side", () => {
   const game = new Game();
@@ -103,10 +184,15 @@ test("a destroyed ship is hidden from others and respawns with full hp after a d
   assert.equal(hpOf(game, "b"), 0);
   assert.equal(game.respawnIn("b"), 3);
   assert.equal(hpOf(game, "b", "a"), undefined);
+  game.addShip("teammate", "Teammate", {}, "red");
   for (let i = 0; i < 30 * 3 + 2; i++) game.step(1 / 30);
   assert.equal(hpOf(game, "b"), 100);
   assert.equal(game.respawnIn("b"), undefined);
   assert.equal(shipOf(game, "b").team, "red");
+  const { pos } = shipOf(game, "b");
+  const teammate = shipOf(game, "teammate").pos;
+  assert.ok(Math.hypot(pos.x - redBase.x, pos.y - redBase.y) + 16 <= TEAM_BASE_RADIUS);
+  assert.ok(Math.hypot(pos.x - teammate.x, pos.y - teammate.y) >= 32);
 });
 
 test("teammates bounce without damaging each other and their colors are visible", () => {
@@ -160,8 +246,8 @@ test("asteroids collide elastically and separate without overlapping", () => {
   const asteroids = (game as any).asteroids;
   asteroids.length = 2;
   const [a, b] = asteroids;
-  a.pos = { x: 1000, y: 1000 };
-  b.pos = { x: 1050, y: 1000 };
+  a.pos = { x: WORLD_WIDTH / 2 - 50, y: WORLD_HEIGHT / 2 };
+  b.pos = { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 };
   a.radius = 30;
   b.radius = 30;
   a.vx = 12;
@@ -178,21 +264,34 @@ test("asteroids collide elastically and separate without overlapping", () => {
   assert.ok(Math.abs(wrapDelta(b.pos.x - a.pos.x, WORLD_WIDTH)) >= a.radius + b.radius - 1e-9);
 });
 
+test("asteroid collisions cannot push an asteroid through a team shield", () => {
+  const game = new Game();
+  const asteroids = game["asteroids"];
+  asteroids.length = 2;
+  const [inner, outer] = asteroids;
+  const radius = 30;
+  const reach = TEAM_BASE_RADIUS + radius;
+  Object.assign(inner, { pos: { x: redBase.x + reach + 1, y: redBase.y }, radius, vx: 0, vy: 0 });
+  Object.assign(outer, { pos: { x: redBase.x + reach + 51, y: redBase.y }, radius, vx: -20, vy: 0 });
+
+  game.step(1 / 120);
+
+  assert.ok(inner.pos.x - redBase.x >= reach);
+  assert.ok(Math.abs(inner.vx - 20) < 1e-9);
+});
+
 test("a ship is pushed out, rebounds, and takes impact damage from an asteroid", () => {
   const game = new Game();
   game.addShip("a", "A");
   const internals = game as any;
   const ship = internals.ships.get("a");
-  for (const asteroid of internals.asteroids) {
-    asteroid.pos.x = 2500;
-    asteroid.pos.y = 2500;
-    asteroid.vx = 0;
-    asteroid.vy = 0;
-  }
+  internals.asteroids.length = 1;
   const asteroid = internals.asteroids[0];
   asteroid.pos.x = 2000;
   asteroid.pos.y = 2000;
   asteroid.radius = 50;
+  asteroid.vx = 0;
+  asteroid.vy = 0;
   ship.x = asteroid.pos.x - asteroid.radius - 16 - 1;
   ship.y = asteroid.pos.y;
   ship.angle = 0;
