@@ -420,6 +420,7 @@ export class Game {
         let closestDistance = Infinity;
         for (const ship of this.ships.values()) {
           if (ship.hp <= 0 || ship.team === base.team) continue;
+          if (distanceFrom(ship, base) + SHIP_RADIUS <= TEAM_BASE_RADIUS) continue;
           if (Math.abs(wrapDelta(ship.x - base.x, WORLD_WIDTH)) > range ||
               Math.abs(wrapDelta(ship.y - base.y, WORLD_HEIGHT)) > range) continue;
           const dx = wrapDelta(ship.x - x, WORLD_WIDTH);

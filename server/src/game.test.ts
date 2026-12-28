@@ -197,6 +197,33 @@ test("four base cannons track their closest enemy and fire once per second", () 
   assert.equal(game["shots"].length, 8);
 });
 
+test("base cannons ignore enemies inside their base and target enemies outside", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  disableBaseCannons(game);
+  const base = game["bases"].find((item) => item.team === "red")!;
+  base.shield = 0;
+  base.armor = 0;
+  base.cannonCooldowns.fill(0);
+  game.addShip("inside", "Inside", { x: base.x + TEAM_BASE_RADIUS - SHIP_RADIUS, y: base.y }, "blue");
+
+  game["updateBases"](0.01);
+  assert.equal(game["shots"].length, 0);
+
+  game.addShip("outside", "Outside", { x: base.x, y: base.y + 450 }, "green");
+  game["updateBases"](0.01);
+  const shots = game["shots"].filter((shot) => shot.ownerId.startsWith("base:red:"));
+  assert.equal(shots.length, 4);
+  assert.ok(shots[0].vx < 0 && shots[0].vy > 0, "the east cannon aims at the outside enemy");
+
+  game.removeShip("outside");
+  const inside = game["ships"].get("inside")!;
+  inside.x += 1;
+  base.cannonCooldowns.fill(0);
+  game["updateBases"](0.01);
+  assert.equal(game["shots"].length, 8, "an enemy just outside the boundary can be targeted");
+});
+
 test("a tapped booster accelerates without thrust, empties, and needs a fresh press after recharge", () => {
   const game = new Game();
   clearAsteroids(game);
