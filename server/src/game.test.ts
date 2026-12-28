@@ -26,7 +26,7 @@ function clearAsteroids(game: Game): void {
 const redBase = TEAM_BASES.find((base) => base.team === "red")!;
 const firing = { thrust: false, turn: 0, fire: true } as const;
 
-test("held fire launches once per second, wraps into nearby snapshots, and expires after three seconds", () => {
+test("held fire follows the upgraded rate, wraps into nearby snapshots, and expires after three seconds", () => {
   const game = new Game();
   clearAsteroids(game);
   game.addShip("a", "A", { x: WORLD_WIDTH - 60, y: 100, angle: 0 }, "red");
@@ -45,16 +45,15 @@ test("held fire launches once per second, wraps into nearby snapshots, and expir
   assert.deepEqual(game.shotsFor("far"), []);
   assert.deepEqual(Object.keys(acrossSeam).sort(), ["id", "pos"]);
 
-  for (let i = 2; i < 30; i++) game.step(dt);
+  for (let i = 2; i < 35; i++) game.step(dt);
   assert.deepEqual(game["shots"].map((shot) => shot.id), [first.id]);
-  game.step(dt);
+  game.step(0.2);
   assert.equal(game["shots"].length, 2);
   game.setInput("a", { ...firing, fire: false });
-  for (let i = 31; i < 89; i++) game.step(dt);
-  assert.equal(game["shots"][0].id, first.id);
-  game.step(dt);
-  assert.equal(game["shots"].length, 1);
-  assert.notEqual(game["shots"][0].id, first.id);
+  game.step(1.7);
+  assert.deepEqual(game["shots"].map((shot) => shot.id), ["shot-2"]);
+  game.step(1.5);
+  assert.deepEqual(game["shots"], []);
 });
 
 test("turn input updates the ship heading once before firing", () => {
@@ -79,7 +78,7 @@ test("shots stop at the first ship, damaging opponents but not teammates", () =>
     game.addShip("behind", "Behind", { x: 350, y: 100 }, "blue");
     game.setInput("a", firing);
     game.step(0.5);
-    assert.equal(shipOf(game, "target").hp, team === "red" ? 75 : 55);
+    assert.equal(shipOf(game, "target").hp, team === "red" ? 75 : 60);
     assert.equal(shipOf(game, "a").hp, 75);
     assert.equal(shipOf(game, "behind").hp, 75);
     assert.deepEqual(game.shotsFor("a"), []);
@@ -214,14 +213,14 @@ test("teammates join at non-overlapping positions inside their own shield, waiti
   assert.fail("expected the shield to run out of spawn spots");
 });
 
-test("players start at rank five and spend skillpoints on uncapped upgrades in their own base", () => {
+test("players start at rank ten and spend skillpoints on uncapped upgrades in their own base", () => {
   const game = new Game();
   clearAsteroids(game);
   game.addShip("pilot", "Pilot", {}, "red");
 
   assert.deepEqual(game.progressionFor("pilot"), {
     skillPoints: 6,
-    upgrades: { hull: 5, engine: 5, handling: 5, speed: 5 },
+    upgrades: { hull: 10, engine: 10, handling: 10, speed: 10, fireRate: 10, shotDamage: 10 },
     inBase: true,
   });
   const ship = game["ships"].get("pilot")!;
@@ -233,6 +232,27 @@ test("players start at rank five and spend skillpoints on uncapped upgrades in t
   assert.equal(game.progressionFor("pilot")?.skillPoints, 0);
   assert.equal(game.progressionFor("pilot")?.upgrades.hull, 11);
   assert.equal(game.upgrade("pilot", "hull"), "no-points");
+});
+
+test("shot damage and fire rate upgrades affect shots", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("pilot", "Pilot", {}, "red");
+  game.addShip("target", "Target", { x: redBase.x + 300, y: redBase.y }, "blue");
+  assert.equal(game.upgrade("pilot", "shotDamage"), undefined);
+  game.setInput("pilot", firing);
+  game.step(0.5);
+  assert.equal(shipOf(game, "target").hp, 59);
+
+  const rapid = new Game();
+  clearAsteroids(rapid);
+  rapid.addShip("pilot", "Pilot", {}, "red");
+  assert.equal(rapid.upgrade("pilot", "fireRate"), undefined);
+  rapid.setInput("pilot", firing);
+  rapid.step(0.6);
+  assert.equal(rapid["shots"].length, 1);
+  rapid.step(0.7);
+  assert.equal(rapid["shots"].length, 2);
 });
 
 test("players cannot use the upgrade menu outside their own base", () => {
@@ -257,16 +277,16 @@ test("players refund one rank for one skillpoint while inside their own base", (
   assert.equal(game.refund("pilot", "hull"), undefined);
   assert.equal(ship.maxHp, 70);
   assert.equal(ship.hp, 70);
-  for (let rank = 0; rank < 4; rank++) assert.equal(game.refund("pilot", "hull"), undefined);
+  for (let rank = 0; rank < 9; rank++) assert.equal(game.refund("pilot", "hull"), undefined);
   assert.equal(game.progressionFor("pilot")?.upgrades.hull, 0);
-  assert.equal(ship.maxHp, 50);
+  assert.equal(ship.maxHp, 25);
   assert.equal(game.refund("pilot", "hull"), "no-rank");
-  assert.equal(game.progressionFor("pilot")?.skillPoints, 11);
+  assert.equal(game.progressionFor("pilot")?.skillPoints, 16);
 
   assert.equal(game.upgrade("pilot", "hull"), undefined);
   assert.equal(game.refund("pilot", "hull"), undefined);
-  assert.equal(ship.maxHp, 50);
-  assert.equal(ship.hp, 50);
+  assert.equal(ship.maxHp, 25);
+  assert.equal(ship.hp, 25);
   assert.equal(game.refund("pilot", "hull"), "no-rank");
 });
 

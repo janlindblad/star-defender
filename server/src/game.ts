@@ -56,9 +56,7 @@ const INTEREST_MARGIN = 150;
 const RESTITUTION = 0.8;
 const RESPAWN_DELAY = 3; // s
 const SHOT_SPEED = 650; // units/s
-const SHOT_INTERVAL = 1; // s
 const SHOT_LIFETIME = 3; // s
-const SHOT_DAMAGE = 20;
 const TIME_EPSILON = 1e-9;
 /** Spawn slots inside a team base are spaced so ships leave a hull-sized gap between them. */
 const SPAWN_SPACING = SHIP_RADIUS * 3 + 4;
@@ -106,6 +104,7 @@ interface Shot extends ShotState {
   team: TeamColor;
   vx: number;
   vy: number;
+  damage: number;
   remaining: number;
 }
 
@@ -366,7 +365,7 @@ export class Game {
       }
       if (hitTime !== Infinity) {
         if (target) {
-          if (target.team !== shot.team) this.damage(target, SHOT_DAMAGE);
+          if (target.team !== shot.team) this.damage(target, shot.damage);
         } else if (asteroidIndex >= 0) {
           this.hitAsteroid(asteroidIndex, shot);
         }
@@ -442,9 +441,10 @@ export class Game {
             },
             vx: nx * SHOT_SPEED,
             vy: ny * SHOT_SPEED,
+            damage: upgradeValue("shotDamage", s.upgrades.shotDamage),
             remaining: SHOT_LIFETIME,
           });
-          s.shotCooldown = SHOT_INTERVAL;
+          s.shotCooldown = 1 / upgradeValue("fireRate", s.upgrades.fireRate);
         }
       }
       s.shotCooldown = Math.max(0, s.shotCooldown - dt);

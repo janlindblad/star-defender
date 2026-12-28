@@ -61,7 +61,7 @@
       <section role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
         <h2 id="upgrade-title">Team base upgrades</h2>
         <p>Skillpoints: <strong id="upgrade-points">6</strong></p>
-        <p id="upgrade-note">You start at rank 5 in each attribute. Each upgrade costs 1 point and adds 10%; there is no rank limit. More ways to earn points are coming later.</p>
+        <p id="upgrade-note">You start at rank 10 in each attribute, including 5 free ranks. Each upgrade costs 1 point and adds 20%; there is no rank limit. More ways to earn points are coming later.</p>
         <div class="upgrade-row" data-upgrade-row="hull">
           <div><strong>Hull</strong><div class="upgrade-description">Maximum hit points</div><div class="upgrade-rank"></div></div>
           <div class="upgrade-actions"><div class="upgrade-value"></div><button type="button" data-upgrade="hull">Upgrade (1 point)</button><button type="button" data-refund="hull">Refund 1 point</button></div>
@@ -77,6 +77,14 @@
         <div class="upgrade-row" data-upgrade-row="speed">
           <div><strong>Top speed</strong><div class="upgrade-description">Maximum speed</div><div class="upgrade-rank"></div></div>
           <div class="upgrade-actions"><div class="upgrade-value"></div><button type="button" data-upgrade="speed">Upgrade (1 point)</button><button type="button" data-refund="speed">Refund 1 point</button></div>
+        </div>
+        <div class="upgrade-row" data-upgrade-row="fireRate">
+          <div><strong>Shot fire rate</strong><div class="upgrade-description">Shots fired per second</div><div class="upgrade-rank"></div></div>
+          <div class="upgrade-actions"><div class="upgrade-value"></div><button type="button" data-upgrade="fireRate">Upgrade (1 point)</button><button type="button" data-refund="fireRate">Refund 1 point</button></div>
+        </div>
+        <div class="upgrade-row" data-upgrade-row="shotDamage">
+          <div><strong>Shot damage</strong><div class="upgrade-description">Damage dealt by each shot</div><div class="upgrade-rank"></div></div>
+          <div class="upgrade-actions"><div class="upgrade-value"></div><button type="button" data-upgrade="shotDamage">Upgrade (1 point)</button><button type="button" data-refund="shotDamage">Refund 1 point</button></div>
         </div>
         <div id="upgrade-status" role="status"></div>
         <button id="upgrade-close" type="button">Close (Esc)</button>

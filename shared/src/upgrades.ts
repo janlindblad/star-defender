@@ -1,14 +1,23 @@
-import { MAX_HP, SHIP_MAX_SPEED, SHIP_THRUST, SHIP_TURN_RATE } from "./world";
+import {
+  MAX_HP,
+  SHIP_MAX_SPEED,
+  SHIP_THRUST,
+  SHIP_TURN_RATE,
+  SHOT_DAMAGE,
+  SHOT_FIRE_RATE,
+} from "./world";
 
 export const STARTING_SKILL_POINTS = 6;
-export const STARTING_UPGRADE_RANK = 5;
-export const UPGRADE_BONUS_PER_RANK = 0.1;
+export const STARTING_UPGRADE_RANK = 10;
+export const UPGRADE_BONUS_PER_RANK = 0.2;
 
 export const UPGRADE_DEFINITIONS = {
   hull: { label: "Hull", description: "Maximum hit points", baseValue: MAX_HP, unit: "HP" },
   engine: { label: "Engine", description: "Thrust", baseValue: SHIP_THRUST, unit: "units/s^2" },
   handling: { label: "Handling", description: "Turn rate", baseValue: SHIP_TURN_RATE, unit: "rad/s" },
   speed: { label: "Top speed", description: "Maximum speed", baseValue: SHIP_MAX_SPEED, unit: "units/s" },
+  fireRate: { label: "Shot fire rate", description: "Shots fired per second", baseValue: SHOT_FIRE_RATE, unit: "shots/s" },
+  shotDamage: { label: "Shot damage", description: "Damage dealt by each shot", baseValue: SHOT_DAMAGE, unit: "damage" },
 } as const;
 
 export type UpgradeAttribute = keyof typeof UPGRADE_DEFINITIONS;
@@ -37,5 +46,7 @@ export function startingUpgradeRanks(): UpgradeRanks {
     engine: STARTING_UPGRADE_RANK,
     handling: STARTING_UPGRADE_RANK,
     speed: STARTING_UPGRADE_RANK,
+    fireRate: STARTING_UPGRADE_RANK,
+    shotDamage: STARTING_UPGRADE_RANK,
   };
 }
