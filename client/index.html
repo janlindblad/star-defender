@@ -45,9 +45,17 @@
       #app[data-layout="footer"] #info-right.open > * { width: min(320px, 100%); flex: none; }
       #app[data-layout="footer"] #info-right.open #info-close { display: block; padding: 10px; font-size: 15px; }
       #app[data-layout="footer"] #info-right.open .info { font-size: 15px; }
+      #info-left { justify-content: flex-start; }
       #app[data-layout="footer"] #info-left { justify-content: space-between; }
       #app[data-layout="footer"] #controls-left { justify-content: flex-end; }
-      #app[data-layout="footer"] .stat { grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+      #app[data-layout="footer"] .stat-bar { grid-template-areas: none; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+      #app[data-layout="footer"] .stat-bar > * { grid-area: auto; }
+      #app[data-layout="footer"] #base-info { padding: 3px 4px; }
+      #app[data-layout="footer"] .base-row { grid-template-columns: 36px minmax(0, 1fr); gap: 6px; }
+      #app[data-layout="footer"] #base-arrow { width: 36px; height: 36px; }
+      #app[data-layout="footer"] .base-stat { grid-template-columns: minmax(0, 1fr); }
+      #app[data-layout="footer"] .base-stat > .info-label, #app[data-layout="footer"] .base-stat > strong { display: none; }
+      #app[data-layout="footer"] #base-alert { font-size: 10px; min-height: 0; }
       #app[data-layout="footer"] .stat-name { display: flex; gap: 6px; align-items: baseline; }
       #app[data-layout="footer"] .detail { display: none; }
       #app[data-layout="footer"] .info-label { font-size: 10px; letter-spacing: 0.03em; }
@@ -64,7 +72,32 @@
       #app:not([data-layout="sidebars"]) .panel .info, #app:not([data-layout="sidebars"]) .stat { gap: 2px; font-size: 12px; }
       #app:not([data-layout="sidebars"]) #flight-controls { gap: 4px; }
       #app:not([data-layout="sidebars"]) #flight-controls button { padding: 5px 8px; font-size: 12px; }
-      #hp-bar, #armor-bar { height: 10px; border-radius: 5px; background: #1c2540; overflow: hidden; }
+      .bar { height: 10px; border-radius: 5px; background: #1c2540; overflow: hidden; }
+      /* Label and number share the top line, the bar sits below. */
+      .stat-bar { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label value" "bar bar"; align-items: baseline; gap: 3px 8px; }
+      .stat-bar > .info-label { grid-area: label; } .stat-bar > strong { grid-area: value; } .stat-bar > .bar { grid-area: bar; }
+      #base-info { padding: 6px; border: 1px solid transparent; border-radius: 6px; }
+      .base-row { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 8px; align-items: center; }
+      .base-bars { display: grid; gap: 6px; }
+      #base-arrow { width: 56px; height: 56px; color: #8a97b5; stroke: currentColor; fill: currentColor; }
+      #base-arrow-shaft { stroke-width: 5; stroke-linecap: round; }
+      #base-home { stroke: none; font-size: 15px; font-weight: 700; }
+      #base-shield-fill { height: 100%; width: 0; background: #5bdcff; transition: width 0.15s; }
+      #base-armor-fill { height: 100%; width: 0; background: #ffb347; transition: width 0.15s; }
+      #base-alert { min-height: 1.2em; font-size: 12px; font-weight: 700; }
+      #base-info[data-alert="shield"] { border-color: #e9b73a; }
+      #base-info[data-alert="shield"] #base-alert { color: #e9b73a; }
+      #base-info[data-alert="armor"], #base-info[data-alert="critical"] { border-color: #ff4d4d; }
+      #base-info[data-alert="armor"] #base-alert, #base-info[data-alert="critical"] #base-alert { color: #ff6a6a; }
+      #base-info:not([data-alert="none"]) { animation: base-flash var(--flash, 1s) ease-in-out infinite; }
+      @keyframes base-flash { 50% { background: rgba(255, 70, 70, 0.28); } }
+      #app[data-layout="strip"] .base-stat { grid-template-areas: "value" "bar"; grid-template-columns: minmax(0, 1fr); font-size: 11px; }
+      #app[data-layout="strip"] .base-stat > .info-label { display: none; }
+      #app[data-layout="strip"] #base-arrow { width: 44px; height: 44px; }
+      #app[data-layout="strip"] .base-row { grid-template-columns: 44px minmax(0, 1fr); }
+      #base-info[data-alert="shield"] { animation-name: base-pulse; }
+      @keyframes base-pulse { 50% { background: rgba(233, 183, 58, 0.18); } }
+      @media (prefers-reduced-motion: reduce) { #base-info { animation: none !important; } #base-info:not([data-alert="none"]) { background: rgba(255, 70, 70, 0.2); } }
       #hp-fill { height: 100%; width: 0; background: #4f8; transition: width 0.15s, background-color 0.15s; }
       #armor-fill { height: 100%; width: 0; background: #55bfff; transition: width 0.15s; }
       #flight-controls { display: grid; gap: 8px; }
@@ -119,10 +152,23 @@
       <aside id="info-left" class="panel" aria-label="Pilot status">
         <section class="info" aria-label="Pilot">
           <div class="stat stat-name"><span class="info-label">Pilot</span><div><strong id="info-name">-</strong> <span id="info-team"></span></div></div>
-          <div class="stat"><span class="info-label">Hull</span><div id="hp-bar" role="progressbar" aria-label="Hit points" aria-valuemin="0"><div id="hp-fill"></div></div><strong id="info-hp">-</strong></div>
-          <div class="stat"><span class="info-label">Armor</span><div id="armor-bar" role="progressbar" aria-label="Armor hit points" aria-valuemin="0"><div id="armor-fill"></div></div><strong id="info-armor">-</strong></div>
+          <div class="stat stat-bar"><span class="info-label">Hull</span><div id="hp-bar" class="bar" role="progressbar" aria-label="Hit points" aria-valuemin="0"><div id="hp-fill"></div></div><strong id="info-hp">-</strong></div>
+          <div class="stat stat-bar"><span class="info-label">Armor</span><div id="armor-bar" class="bar" role="progressbar" aria-label="Armor hit points" aria-valuemin="0"><div id="armor-fill"></div></div><strong id="info-armor">-</strong></div>
           <div class="detail">Damage threshold: <strong id="info-armor-threshold">-</strong></div>
-          <div class="stat-boost"><span class="info-label">Boost (Shift)</span> <strong id="info-boost">-</strong></div>
+        </section>
+        <section id="base-info" class="info" aria-label="Base" data-alert="none">
+          <div class="info-label">Base</div>
+          <div class="base-row">
+            <svg id="base-arrow" viewBox="-32 -32 64 64" role="img" aria-label="Direction to your base">
+              <g id="base-arrow-rotor"><line id="base-arrow-shaft" y1="0" y2="0" /><polygon id="base-arrow-head" /></g>
+              <text id="base-home" text-anchor="middle" dominant-baseline="middle">HOME</text>
+            </svg>
+            <div class="base-bars">
+              <div class="stat stat-bar base-stat"><span class="info-label">Shield</span><div id="base-shield-bar" class="bar" role="progressbar" aria-label="Base shield" aria-valuemin="0"><div id="base-shield-fill"></div></div><strong id="base-shield">-</strong></div>
+              <div class="stat stat-bar base-stat"><span class="info-label">Armor</span><div id="base-armor-bar" class="bar" role="progressbar" aria-label="Base armor" aria-valuemin="0"><div id="base-armor-fill"></div></div><strong id="base-armor">-</strong></div>
+            </div>
+          </div>
+          <div id="base-alert" role="status"></div>
         </section>
         <button id="info-toggle" type="button" aria-controls="info-right" aria-expanded="false">Info</button>
       </aside>
@@ -135,6 +181,8 @@
           <div><strong id="info-asteroid-points">-</strong></div>
           <div class="info-label">Weapon (1 / 2 / 3)</div>
           <div><strong id="info-weapon" role="status">-</strong></div>
+          <div class="info-label">Boost (Shift)</div>
+          <div><strong id="info-boost">-</strong></div>
         </section>
         <div id="flight-controls">
           <button id="upgrade-toggle" type="button" class="hidden">Upgrade (B)</button>

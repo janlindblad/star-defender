@@ -1,4 +1,6 @@
 import {
+  BASE_ARMOR_MAX,
+  BASE_SHIELD_MAX,
   SERVER_PORT,
   DEFAULT_TEAM,
   MAX_ARMOR,
@@ -10,6 +12,7 @@ import {
   isTeamColor,
   isUpgradeAttribute,
   upgradeValue,
+  type BaseState,
   type ClientMessage,
   type InputState,
   type PlayerProgression,
@@ -20,6 +23,7 @@ import {
 } from "@star-defender/shared";
 import { TurretAim } from "./aim";
 import { canInteractWithCore } from "./core";
+import { BaseAlertTracker, baseBearing } from "./base-status";
 import { HoldTracker } from "./hold-tracker";
 import { watchLayout } from "./layout";
 import { Renderer, hpColor } from "./render";
@@ -59,6 +63,19 @@ const armorBar = document.getElementById("armor-bar") as HTMLElement;
 const armorFill = document.getElementById("armor-fill") as HTMLElement;
 const infoArmor = document.getElementById("info-armor") as HTMLElement;
 const infoArmorThreshold = document.getElementById("info-armor-threshold") as HTMLElement;
+const baseInfo = document.getElementById("base-info") as HTMLElement;
+const baseArrow = document.getElementById("base-arrow") as unknown as SVGSVGElement;
+const baseArrowRotor = document.getElementById("base-arrow-rotor") as unknown as SVGGElement;
+const baseArrowShaft = document.getElementById("base-arrow-shaft") as unknown as SVGLineElement;
+const baseArrowHead = document.getElementById("base-arrow-head") as unknown as SVGPolygonElement;
+const baseHome = document.getElementById("base-home") as unknown as SVGTextElement;
+const baseShieldFill = document.getElementById("base-shield-fill") as HTMLElement;
+const baseShieldBar = document.getElementById("base-shield-bar") as HTMLElement;
+const baseShield = document.getElementById("base-shield") as HTMLElement;
+const baseArmorFill = document.getElementById("base-armor-fill") as HTMLElement;
+const baseArmorBar = document.getElementById("base-armor-bar") as HTMLElement;
+const baseArmor = document.getElementById("base-armor") as HTMLElement;
+const baseAlertText = document.getElementById("base-alert") as HTMLElement;
 
 /** Holding an aim key turns the turret continuously after the initial 2° nudge. */
 const AIM_HOLD_DELAY_MS = 150;
@@ -439,6 +456,45 @@ function showPilotInfo(me: ShipState | undefined): void {
   }
 }
 
+/** Half-length of the arrow shaft per distance band, in the 64-unit arrow box. */
+const ARROW_HALF_LENGTH = { near: 12, medium: 21, far: 29 } as const;
+const BASE_ALERT_TEXT = { none: "", shield: "Shields under attack", armor: "BASE ARMOR HIT", critical: "BASE CRITICAL" } as const;
+const baseAlerts = new BaseAlertTracker(BASE_SHIELD_MAX, BASE_ARMOR_MAX);
+
+/** Direction and rough distance to the home base, its shield and armor, and warnings when it is being hit. */
+function showBaseInfo(me: ShipState | undefined, bases: BaseState[], nowMs: number): void {
+  const base = me ? bases.find((entry) => entry.team === me.team) : undefined;
+  const bearing = me ? baseBearing(me.pos, me.team) : undefined;
+  const color = me ? TEAM_COLORS[me.team] : "";
+  baseArrow.style.color = color;
+  baseArrowRotor.style.display = bearing && bearing.band !== "home" ? "" : "none";
+  baseHome.style.display = bearing?.band === "home" ? "" : "none";
+  if (bearing && bearing.band !== "home") {
+    const half = ARROW_HALF_LENGTH[bearing.band];
+    baseArrowRotor.setAttribute("transform", `rotate(${((bearing.angle * 180) / Math.PI).toFixed(1)})`);
+    baseArrowShaft.setAttribute("x1", String(-half));
+    baseArrowShaft.setAttribute("x2", String(half - 8));
+    baseArrowHead.setAttribute("points", `${half},0 ${half - 14},-9 ${half - 14},9`);
+  }
+  const maxShield = base?.maxShield ?? BASE_SHIELD_MAX;
+  const maxArmor = base?.maxArmor ?? BASE_ARMOR_MAX;
+  const shield = base ? Math.max(0, Math.min(maxShield, base.shield)) : 0;
+  const armor = base ? Math.max(0, Math.min(maxArmor, base.armor)) : 0;
+  baseShield.textContent = base ? `${Math.round(shield)} / ${maxShield}` : "-";
+  baseArmor.textContent = base ? `${Math.round(armor)} / ${maxArmor}` : "-";
+  baseShieldFill.style.width = `${(shield / maxShield) * 100}%`;
+  baseArmorFill.style.width = `${(armor / maxArmor) * 100}%`;
+  baseShieldBar.setAttribute("aria-valuenow", String(Math.round(shield)));
+  baseShieldBar.setAttribute("aria-valuemax", String(maxShield));
+  baseArmorBar.setAttribute("aria-valuenow", String(Math.round(armor)));
+  baseArmorBar.setAttribute("aria-valuemax", String(maxArmor));
+  const alert = baseAlerts.update(base, nowMs);
+  if (baseInfo.dataset.alert !== alert.level) baseInfo.dataset.alert = alert.level;
+  if (alert.flashMs) baseInfo.style.setProperty("--flash", `${alert.flashMs}ms`);
+  const text = BASE_ALERT_TEXT[alert.level];
+  if (baseAlertText.textContent !== text) baseAlertText.textContent = text;
+}
+
 function showWeapon(progress: PlayerProgression | undefined, alive: boolean): void {
   const pending = progress?.pendingWeapon;
   for (const { weapon, button } of weaponButtons) {
@@ -560,6 +616,7 @@ function connect(): void {
       const me = msg.ships.find((s) => s.id === myId);
       shipAngle = me?.angle;
       showPilotInfo(me);
+      showBaseInfo(me, msg.bases ?? [], performance.now());
       showWeapon(msg.player, !!me && me.hp > 0);
       renderer.playerCount = msg.ships.length;
       renderer.respawnIn = msg.respawnIn;
