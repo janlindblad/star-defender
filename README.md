@@ -22,7 +22,11 @@ npm run dev:client   # starts the client dev server on http://localhost:5173
 
 Open the client, enter a pilot name, pick a team from the color palette and launch.
 The palette shows how many players are online on each team, and your browser remembers your pilot name and team across reloads.
-Controls: **W / ↑** thrust, **A / ←** and **D / →** turn, **Space** fire (hold to shoot once per second).
+Controls: **W / ↑** thrust, **A / ←** and **D / →** turn, **Space** or **left mouse button** fire
+(hold to shoot once per second). Flick the mouse or trackpad to aim the turrets without turning the ship.
+Aim follows the direction of the flick, not the cursor position, and stays set until you aim again.
+Tap **X** to nudge clockwise or **Z** to nudge counterclockwise by 2°. Until you aim, the turrets point
+along the ship's heading. **Lock pointer** lets you aim past the edges of the screen; **Esc** releases it.
 Open several browser tabs to see multiple players in the same world.
 
 Players who choose the same color are teammates: their ships still collide, but do not damage one another.

@@ -58,9 +58,11 @@ function parseMessage(data: unknown): ClientMessage | undefined {
     msg?.type === "input" &&
     typeof msg.thrust === "boolean" &&
     typeof msg.fire === "boolean" &&
+    (msg.aimAngle === undefined ||
+      (typeof msg.aimAngle === "number" && Math.abs(msg.aimAngle) <= Math.PI)) &&
     (msg.turn === -1 || msg.turn === 0 || msg.turn === 1)
   ) {
-    return { type: "input", thrust: msg.thrust, turn: msg.turn, fire: msg.fire };
+    return { type: "input", thrust: msg.thrust, turn: msg.turn, fire: msg.fire, aimAngle: msg.aimAngle };
   }
   return undefined;
 }
@@ -81,7 +83,8 @@ wss.on("connection", (ws) => {
       broadcastTeams();
       console.log(`${name} (${id}) joined; ${game.playerCount} online`);
     } else if (players.has(id)) {
-      const input: InputState = { thrust: msg.thrust, turn: msg.turn, fire: msg.fire };
+      const { thrust, turn, fire, aimAngle } = msg;
+      const input: InputState = { thrust, turn, fire, aimAngle };
       game.setInput(id, input);
     }
   });

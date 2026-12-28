@@ -25,6 +25,7 @@
       .team-count { color: #bac7da; font-size: 12px; }
       .team-count.active { color: #fff; font-weight: 700; }
       #leave { position: fixed; top: 12px; right: 12px; padding: 8px 12px; cursor: pointer; }
+      #lock-pointer { position: fixed; top: 12px; left: 12px; padding: 8px 12px; cursor: pointer; }
       #status { min-height: 1.2em; text-align: center; color: #f88; font-size: 14px; }
       .hidden { display: none !important; }
     </style>
@@ -45,6 +46,7 @@
         <div id="status"></div>
       </form>
     </div>
+    <button id="lock-pointer" type="button" class="hidden">Lock pointer</button>
     <button id="leave" type="button" class="hidden">Return to lobby</button>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -83,6 +83,7 @@ interface Ship {
   /** Seconds until respawn while destroyed (hp is 0), otherwise 0. */
   respawnTimer: number;
   shotCooldown: number;
+  firePressed: boolean;
   input: InputState;
 }
 
@@ -162,6 +163,7 @@ export class Game {
       hp: MAX_HP,
       respawnTimer: 0,
       shotCooldown: 0,
+      firePressed: false,
       input: NO_INPUT,
     };
     if (spawn.x !== undefined && spawn.y !== undefined) {
@@ -181,7 +183,10 @@ export class Game {
 
   setInput(id: string, input: InputState): void {
     const ship = this.ships.get(id);
-    if (ship) ship.input = input;
+    if (ship) {
+      if (input.fire && !ship.input.fire) ship.firePressed = true;
+      ship.input = input;
+    }
   }
 
   /** Whole seconds until the ship can spawn; 0 means waiting for a clear spot. */
@@ -371,9 +376,10 @@ export class Game {
     for (const s of this.ships.values()) {
       if (s.hp > 0) {
         s.angle += s.input.turn * TURN_RATE * dt;
-        if (s.input.fire && s.shotCooldown <= TIME_EPSILON) {
-          const nx = Math.cos(s.angle);
-          const ny = Math.sin(s.angle);
+        if ((s.input.fire || s.firePressed) && s.shotCooldown <= TIME_EPSILON) {
+          const aimAngle = s.input.aimAngle ?? s.angle;
+          const nx = Math.cos(aimAngle);
+          const ny = Math.sin(aimAngle);
           this.shots.push({
             id: `shot-${this.nextShotId++}`,
             ownerId: s.id,
@@ -389,6 +395,7 @@ export class Game {
           s.shotCooldown = SHOT_INTERVAL;
         }
       }
+      s.firePressed = false;
       s.shotCooldown = Math.max(0, s.shotCooldown - dt);
       if (s.hp <= 0) continue;
       if (s.input.thrust) {
@@ -540,6 +547,7 @@ export class Game {
           team: s.team,
           pos: { x: s.x, y: s.y },
           angle: s.angle,
+          aimAngle: s.input.aimAngle ?? s.angle,
           hp: Math.ceil(s.hp),
         });
       }

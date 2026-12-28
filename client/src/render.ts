@@ -21,7 +21,7 @@ import {
 } from "@star-defender/shared";
 
 import { drawExplosion } from "./explosion";
-import { SHIP_SPRITE_HEIGHT, SHIP_SPRITE_WIDTH, shipSprite } from "./ship-sprite";
+import { SHIP_SPRITE_HEIGHT, SHIP_SPRITE_WIDTH, drawTurretBarrels, shipSprite } from "./ship-sprite";
 import { SnapshotTimeline } from "./timeline";
 
 const MAX_SNAPSHOTS = 40;
@@ -67,6 +67,7 @@ function interpolate(a: ShipState, b: ShipState, t: number): ShipState {
     hp: b.hp,
     pos: interpolatePosition(a.pos, b.pos, t),
     angle: lerpAngle(a.angle, b.angle, t),
+    aimAngle: lerpAngle(a.aimAngle ?? a.angle, b.aimAngle ?? b.angle, t),
   };
 }
 
@@ -184,7 +185,7 @@ export class Renderer {
     }
   }
 
-  draw(myId: string, now = performance.now()): void {
+  draw(myId: string, localAim: number | undefined, now = performance.now()): void {
     this.countFrame(now);
     const { ctx, canvas } = this;
     const dpr = window.devicePixelRatio || 1;
@@ -219,7 +220,7 @@ export class Renderer {
       if (iao) this.drawDebugLineToIao(iao, cam.x, cam.y);
     }
     for (const asteroid of asteroids) this.drawAsteroid(asteroid, cam.x, cam.y);
-    for (const s of ships) this.drawShip(s, cam.x, cam.y);
+    for (const s of ships) this.drawShip(s, cam.x, cam.y, s === me ? localAim : undefined);
     ctx.fillStyle = "#fff";
     for (const { pos } of shots) {
       ctx.beginPath();
@@ -324,7 +325,7 @@ export class Renderer {
     }
   }
 
-  private drawShip(s: ShipState, camX: number, camY: number): void {
+  private drawShip(s: ShipState, camX: number, camY: number, localAim: number | undefined): void {
     if (s.hp <= 0) return; // destroyed; only the owner still receives it, for the camera position
     const { ctx } = this;
     // Position relative to the camera along the shortest wrapped path.
@@ -348,6 +349,13 @@ export class Renderer {
       ctx.closePath();
       ctx.fillStyle = TEAM_COLORS[s.team];
       ctx.fill();
+    }
+    const aimAngle = localAim ?? s.aimAngle ?? s.angle;
+    drawTurretBarrels(ctx, aimAngle - s.angle);
+    if (localAim !== undefined) {
+      ctx.rotate(aimAngle - s.angle);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(SHIP_RADIUS + 12, -1, 8, 2);
     }
     ctx.restore();
 

@@ -14,6 +14,8 @@ export interface ShipState {
   pos: Vec2;
   /** Heading in radians; 0 points along +x, increasing clockwise on screen. */
   angle: number;
+  /** Turret heading in the same coordinate system as the hull. */
+  aimAngle: number;
   /** Hit points, 0-100. A ship awaiting spawn has 0 HP and is only sent to its owner. */
   hp: number;
 }
@@ -49,6 +51,8 @@ export interface InputState {
   thrust: boolean;
   turn: -1 | 0 | 1;
   fire: boolean;
+  /** Absolute turret heading in [-π, π]; absent to aim along the hull. */
+  aimAngle?: number;
 }
 
 /** Messages sent from client to server. */

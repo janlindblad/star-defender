@@ -33,3 +33,26 @@ for (const team of Object.keys(TEAM_COLORS) as TeamColor[]) load(team);
 export function shipSprite(team: TeamColor): HTMLCanvasElement | undefined {
   return sprites.get(team);
 }
+
+// Barrel pivots on the SVG's fixed turret mounts, in viewBox coordinates.
+const TURRET_BARRELS = [
+  { x: 586, y: 134, length: 39, width: 4, color: "#DCE8F2" },
+  { x: 586, y: 286, length: 39, width: 4, color: "#DCE8F2" },
+  { x: 440, y: 107, length: 41, width: 3, color: "#72E4F4" },
+  { x: 440, y: 297, length: 41, width: 3, color: "#72E4F4" },
+];
+
+export function drawTurretBarrels(ctx: CanvasRenderingContext2D, relativeAngle: number): void {
+  const centerX = SHIP_VIEWBOX.x + SHIP_VIEWBOX.width / 2;
+  const centerY = SHIP_VIEWBOX.y + SHIP_VIEWBOX.height / 2;
+  for (const { x, y, length, width, color } of TURRET_BARRELS) {
+    ctx.save();
+    ctx.translate((x - centerX) * WORLD_PER_SVG_UNIT, (y - centerY) * WORLD_PER_SVG_UNIT);
+    ctx.rotate(relativeAngle);
+    ctx.fillStyle = "#18283A";
+    ctx.fillRect(0, -0.5 * (width + 6) * WORLD_PER_SVG_UNIT, length * WORLD_PER_SVG_UNIT, (width + 6) * WORLD_PER_SVG_UNIT);
+    ctx.fillStyle = color;
+    ctx.fillRect(0, -0.5 * width * WORLD_PER_SVG_UNIT, length * WORLD_PER_SVG_UNIT, width * WORLD_PER_SVG_UNIT);
+    ctx.restore();
+  }
+}
