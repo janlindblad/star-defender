@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="930" height="340" viewBox="40 40 930 340" fill="none">
+  <!-- Generated from ship-concepts.svg by npm run sync-ship. -->
+  <defs>
+    <style>
+      .team-plate { fill: url(#teamArmor); }
+    </style>
+    <linearGradient id="teamArmor" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="color-mix(in srgb, var(--team-color, #35D1FF) 68%, #A4A9AE)"/>
+      <stop offset=".48" stop-color="color-mix(in srgb, var(--team-color, #35D1FF) 68%, #858B91)"/>
+      <stop offset="1" stop-color="color-mix(in srgb, var(--team-color, #35D1FF) 68%, #4A5056)"/>
+    </linearGradient>
+  </defs>
+
+  <g transform="scale(1 2)">
+      <path d="M570 130h35v13h-35z" fill="#26394D" stroke="#C1CED9" stroke-width="2"/>
+      <path d="M577 137h19v10h-19z" fill="#778B9D" stroke="#D3DDE5" stroke-width="2"/>
+      <path d="M594 141h31v4h-31z" fill="#AEBECC"/>
+      <circle cx="625" cy="143" r="2.5" fill="#DCE8F2"/>
+  </g>
+</svg>

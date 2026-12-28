@@ -74,6 +74,28 @@ test("turn input updates the ship heading once before firing", () => {
   assert.ok(game.shotsFor("a")[0].pos.y > 2048);
 });
 
+test("turrets aim independently of steering and fire a short press between ticks", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 100, y: 100, angle: 0 }, "red");
+
+  const aiming = { ...firing, fire: false, turn: 1, aimAngle: -Math.PI / 2 } as const;
+  game.setInput("a", aiming);
+  game.step(1 / 30);
+  assert.ok(shipOf(game, "a").angle > 0);
+  assert.equal(shipOf(game, "a").aimAngle, aiming.aimAngle);
+  assert.deepEqual(game.shotsFor("a"), []);
+
+  game.setInput("a", { ...aiming, fire: true });
+  game.setInput("a", aiming);
+  game.step(1 / 30);
+  const [shot] = game.shotsFor("a");
+  assert.equal(shot.pos.x, 100);
+  assert.ok(shot.pos.y < 100 - SHIP_RADIUS);
+  for (let i = 0; i < 31; i++) game.step(1 / 30);
+  assert.deepEqual(game["shots"].map(({ id }) => id), [shot.id]);
+});
+
 test("shots stop at the first ship, damaging opponents but not teammates", () => {
   for (const team of ["red", "blue"] as const) {
     const game = new Game();

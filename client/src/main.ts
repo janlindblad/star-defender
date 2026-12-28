@@ -12,6 +12,7 @@ import {
   type ServerMessage,
   type TeamColor,
 } from "@star-defender/shared";
+import { TurretAim } from "./aim";
 import { Renderer } from "./render";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -22,6 +23,7 @@ const teamPicker = document.getElementById("team-picker") as HTMLFieldSetElement
 const palette = document.getElementById("team") as HTMLDivElement;
 const teamStatus = document.getElementById("team-status") as HTMLElement;
 const leaveButton = document.getElementById("leave") as HTMLButtonElement;
+const lockButton = document.getElementById("lock-pointer") as HTMLButtonElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
 const upgradeToggle = document.getElementById("upgrade-toggle") as HTMLButtonElement;
 const upgradePanel = document.getElementById("upgrade-panel") as HTMLDivElement;
@@ -126,6 +128,9 @@ function serverAddress(): string {
 }
 
 const keys = new Set<string>();
+const aim = new TurretAim();
+let shipAngle: number | undefined;
+let mouseFire = false;
 
 function currentInput(): InputState {
   const left = keys.has("ArrowLeft") || keys.has("KeyA");
@@ -133,7 +138,8 @@ function currentInput(): InputState {
   return {
     thrust: keys.has("ArrowUp") || keys.has("KeyW"),
     turn: left === right ? 0 : left ? -1 : 1,
-    fire: keys.has("Space"),
+    fire: keys.has("Space") || mouseFire,
+    aimAngle: aim.angle,
   };
 }
 
@@ -144,7 +150,8 @@ function sendInput(): void {
     lastSent &&
     lastSent.thrust === input.thrust &&
     lastSent.turn === input.turn &&
-    lastSent.fire === input.fire
+    lastSent.fire === input.fire &&
+    lastSent.aimAngle === input.aimAngle
   ) {
     return;
   }
@@ -153,7 +160,9 @@ function sendInput(): void {
   ws.send(JSON.stringify(msg));
 }
 
-const CONTROL_KEYS = new Set(["ArrowUp", "ArrowLeft", "ArrowRight", "ArrowDown", "KeyW", "KeyA", "KeyD", "Space"]);
+const CONTROL_KEYS = new Set([
+  "ArrowUp", "ArrowLeft", "ArrowRight", "ArrowDown", "KeyW", "KeyA", "KeyD", "Space", "KeyX", "KeyZ",
+]);
 window.addEventListener("keydown", (e) => {
   if (e.code === "Escape" && upgradeMenuOpen) {
     setUpgradeMenuOpen(false);
@@ -166,8 +175,14 @@ window.addEventListener("keydown", (e) => {
   }
   if (upgradeMenuOpen) return;
   if (!myId || !CONTROL_KEYS.has(e.code)) return;
+  if (e.code === "Space" && e.target instanceof HTMLButtonElement) return;
   e.preventDefault();
-  keys.add(e.code);
+  if (e.code === "KeyX" || e.code === "KeyZ") {
+    if (e.repeat) return;
+    aim.nudge(e.code === "KeyX" ? 1 : -1, shipAngle);
+  } else {
+    keys.add(e.code);
+  }
   sendInput();
 });
 window.addEventListener("keyup", (e) => {
@@ -177,7 +192,54 @@ window.addEventListener("keyup", (e) => {
 });
 window.addEventListener("blur", () => {
   keys.clear();
+  mouseFire = false;
+  aim.resetMotion();
   sendInput();
+});
+
+canvas.addEventListener("pointermove", (e) => {
+  if (myId && !upgradeMenuOpen && e.pointerType === "mouse") aim.move(e.movementX, e.movementY, e.timeStamp);
+});
+canvas.addEventListener("pointerleave", () => aim.resetMotion());
+canvas.addEventListener("pointerdown", (e) => {
+  if (!myId || upgradeMenuOpen || e.pointerType !== "mouse" || e.button !== 0) return;
+  e.preventDefault();
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  mouseFire = true;
+  sendInput();
+});
+function releaseMouseFire(e: PointerEvent): void {
+  if (mouseFire && e.pointerType === "mouse" && !(e.buttons & 1)) {
+    mouseFire = false;
+    sendInput();
+  }
+}
+window.addEventListener("pointerup", releaseMouseFire);
+window.addEventListener("pointercancel", releaseMouseFire);
+window.addEventListener("pointermove", releaseMouseFire);
+
+function showPointerLockError(): void {
+  lockButton.textContent = "Pointer lock unavailable";
+}
+
+lockButton.addEventListener("click", () => {
+  if (!myId) return;
+  if (document.pointerLockElement === canvas) {
+    document.exitPointerLock();
+  } else {
+    canvas.requestPointerLock()?.catch(showPointerLockError);
+  }
+});
+document.addEventListener("pointerlockerror", showPointerLockError);
+document.addEventListener("pointerlockchange", () => {
+  aim.resetMotion();
+  if (mouseFire) {
+    mouseFire = false;
+    sendInput();
+  }
+  const locked = document.pointerLockElement === canvas;
+  if (locked) lockButton.blur();
+  lockButton.textContent = locked ? "Unlock pointer (Esc)" : "Lock pointer";
 });
 
 function showLogin(message: string): void {
@@ -186,10 +248,16 @@ function showLogin(message: string): void {
   setUpgradeMenuOpen(false);
   lastSent = undefined;
   keys.clear();
+  mouseFire = false;
+  shipAngle = undefined;
+  aim.angle = undefined;
+  aim.resetMotion();
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
   renderer.reset();
   statusEl.textContent = message;
   loginEl.classList.remove("hidden");
   leaveButton.classList.add("hidden");
+  lockButton.classList.add("hidden");
   teamPicker.disabled = false;
   nameInput.focus();
 }
@@ -200,6 +268,9 @@ function setUpgradeMenuOpen(open: boolean): void {
   if (upgradeMenuOpen) {
     upgradeStatus.textContent = "";
     keys.clear();
+    mouseFire = false;
+    aim.resetMotion();
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
     sendInput();
   }
 }
@@ -294,9 +365,11 @@ function connect(): void {
       myId = msg.id;
       loginEl.classList.add("hidden");
       leaveButton.classList.remove("hidden");
+      lockButton.classList.toggle("hidden", typeof canvas.requestPointerLock !== "function");
     } else if (msg.type === "teams") {
       showTeams(msg.counts);
     } else if (msg.type === "state") {
+      shipAngle = msg.ships.find((s) => s.id === myId)?.angle;
       renderer.playerCount = msg.ships.length;
       renderer.respawnIn = msg.respawnIn;
       // A server that predates explosions omits the field.
@@ -334,7 +407,10 @@ function connect(): void {
 connect();
 
 function frame(): void {
-  if (myId) renderer.draw(myId);
+  if (myId) {
+    if (lastSent?.aimAngle !== aim.angle) sendInput();
+    renderer.draw(myId, performance.now(), aim.angle);
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
