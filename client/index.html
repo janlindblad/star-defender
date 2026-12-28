@@ -10,8 +10,10 @@
       #login { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.85); }
       #login form { display: flex; flex-direction: column; gap: 12px; width: 260px; }
       #login h1 { margin: 0 0 8px; text-align: center; }
-      #login input, #login button { padding: 10px; font-size: 16px; border-radius: 4px; border: 1px solid #456; }
+      #login input, #login select, #login button { padding: 10px; font-size: 16px; border-radius: 4px; border: 1px solid #456; }
       #login button { cursor: pointer; background: #2a6; color: #fff; border: none; }
+      #team-preview { display: inline-block; width: 1em; height: 1em; vertical-align: middle; border-radius: 50%; }
+      #leave { position: fixed; top: 12px; right: 12px; padding: 8px 12px; cursor: pointer; }
       #status { min-height: 1.2em; text-align: center; color: #f88; font-size: 14px; }
       .hidden { display: none !important; }
     </style>
@@ -22,10 +24,14 @@
       <form id="login-form">
         <h1>Star Defender</h1>
         <input id="name" maxlength="16" placeholder="Pilot name" autocomplete="off" autofocus />
+        <label for="team">Team color <span id="team-preview"></span></label>
+        <select id="team" name="team"></select>
+        <div>Players with the same color are teammates.</div>
         <button type="submit">Launch</button>
         <div id="status"></div>
       </form>
     </div>
+    <button id="leave" type="button" class="hidden">Return to lobby</button>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

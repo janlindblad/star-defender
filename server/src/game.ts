@@ -1,5 +1,6 @@
 import {
   MAX_HP,
+  DEFAULT_TEAM,
   VIEW_HEIGHT,
   VIEW_WIDTH,
   WORLD_HEIGHT,
@@ -8,6 +9,7 @@ import {
   wrapDelta,
   type InputState,
   type ShipState,
+  type TeamColor,
 } from "@star-defender/shared";
 import { impactDamage } from "./collision";
 
@@ -30,6 +32,7 @@ const MAX_SUBSTEP = 1 / 120;
 interface Ship {
   id: string;
   name: string;
+  team: TeamColor;
   x: number;
   y: number;
   vx: number;
@@ -55,10 +58,12 @@ export class Game {
     id: string,
     name: string,
     spawn: { x?: number; y?: number; angle?: number; vx?: number; vy?: number } = {},
+    team: TeamColor = DEFAULT_TEAM,
   ): void {
     const ship: Ship = {
       id,
       name,
+      team,
       x: 0,
       y: 0,
       vx: spawn.vx ?? 0,
@@ -163,9 +168,11 @@ export class Game {
         b.vx += impulse * nx;
         b.vy += impulse * ny;
 
-        const impactSpeed = -approach;
-        this.damage(a, contactAngle(a, nx, ny), impactSpeed);
-        this.damage(b, contactAngle(b, -nx, -ny), impactSpeed);
+        if (a.team !== b.team) {
+          const impactSpeed = -approach;
+          this.damage(a, contactAngle(a, nx, ny), impactSpeed);
+          this.damage(b, contactAngle(b, -nx, -ny), impactSpeed);
+        }
       }
     }
   }
@@ -224,6 +231,7 @@ export class Game {
         result.push({
           id: s.id,
           name: s.name,
+          team: s.team,
           pos: { x: s.x, y: s.y },
           angle: s.angle,
           hp: Math.ceil(s.hp),

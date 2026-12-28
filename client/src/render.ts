@@ -1,5 +1,6 @@
 import {
   MAX_HP,
+  TEAM_COLORS,
   VIEW_HEIGHT,
   VIEW_WIDTH,
   WORLD_HEIGHT,
@@ -41,6 +42,7 @@ function interpolate(a: ShipState, b: ShipState, t: number): ShipState {
   return {
     id: b.id,
     name: b.name,
+    team: b.team,
     hp: b.hp,
     pos: {
       x: wrap(a.pos.x + wrapDelta(b.pos.x - a.pos.x, WORLD_WIDTH) * t, WORLD_WIDTH),
@@ -115,7 +117,7 @@ export class Renderer {
 
     const cam = me.pos;
     this.drawBackground(cam.x, cam.y);
-    for (const s of ships) this.drawShip(s, cam.x, cam.y, s.id === myId);
+    for (const s of ships) this.drawShip(s, cam.x, cam.y);
     this.drawHud(me);
   }
 
@@ -160,7 +162,7 @@ export class Renderer {
     }
   }
 
-  private drawShip(s: ShipState, camX: number, camY: number, isMe: boolean): void {
+  private drawShip(s: ShipState, camX: number, camY: number): void {
     if (s.hp <= 0) return; // destroyed; only the owner still receives it, for the camera position
     const { ctx } = this;
     // Position relative to the camera along the shortest wrapped path.
@@ -175,7 +177,7 @@ export class Renderer {
     ctx.lineTo(-6, 0);
     ctx.lineTo(-12, -11);
     ctx.closePath();
-    ctx.fillStyle = isMe ? "#4f8" : "#5bf";
+    ctx.fillStyle = TEAM_COLORS[s.team];
     ctx.fill();
     ctx.restore();
 

@@ -1,3 +1,5 @@
+import { DEFAULT_TEAM, TEAM_COLORS } from "@star-defender/shared";
+
 export const STATUS_PAGE = `<!doctype html>
 <html lang="en">
   <head>
@@ -13,6 +15,8 @@ export const STATUS_PAGE = `<!doctype html>
       .card { background: #0d1530; border: 1px solid #1c2a55; border-radius: 8px; padding: 16px; margin: 16px 0; }
       .invite { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
       .invite input { flex: 1; padding: 8px; font-family: ui-monospace, monospace; background: #050914; color: inherit; border: 1px solid #1c2a55; border-radius: 4px; }
+      .invite a { color: #8cf; }
+      select { padding: 8px; font-size: 16px; }
       button { padding: 8px 12px; border: none; border-radius: 4px; background: #2a6; color: #fff; cursor: pointer; }
       #error { color: #f88; }
     </style>
@@ -28,12 +32,25 @@ export const STATUS_PAGE = `<!doctype html>
       </div>
       <div class="card">
         <h2 style="margin-top:0">Invite players</h2>
-        <div class="muted">Send one of these links. Pick the address your players can reach from their network.</div>
+        <div class="muted">Choose a team and send its link. Pick an address your players can reach from their network.</div>
+        <label for="team">Team color:</label>
+        <select id="team"></select>
         <div id="invites"></div>
       </div>
     </main>
     <script>
       const $ = (id) => document.getElementById(id);
+      const teams = ${JSON.stringify(TEAM_COLORS)};
+      const teamSelect = $("team");
+      for (const team of Object.keys(teams)) {
+        const option = document.createElement("option");
+        option.value = team;
+        option.textContent = team[0].toUpperCase() + team.slice(1);
+        teamSelect.append(option);
+      }
+      teamSelect.value = ${JSON.stringify(DEFAULT_TEAM)};
+      let currentInvites = [];
+      teamSelect.addEventListener("change", () => renderInvites(currentInvites));
 
       function fmtUptime(s) {
         const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
@@ -56,12 +73,16 @@ export const STATUS_PAGE = `<!doctype html>
 
       let renderedInvites = "";
       function renderInvites(invites) {
-        const key = JSON.stringify(invites);
+        currentInvites = invites;
+        const key = JSON.stringify([invites, teamSelect.value]);
         if (key === renderedInvites) return;
         renderedInvites = key;
         const root = $("invites");
         root.replaceChildren();
-        for (const url of invites) {
+        for (const base of invites) {
+          const invite = new URL(base);
+          invite.searchParams.set("team", teamSelect.value);
+          const url = invite.toString();
           const row = document.createElement("div");
           row.className = "invite";
           const input = document.createElement("input");
@@ -74,7 +95,10 @@ export const STATUS_PAGE = `<!doctype html>
             btn.textContent = "Copied!";
             setTimeout(() => (btn.textContent = "Copy invite"), 1500);
           });
-          row.append(input, btn);
+          const link = document.createElement("a");
+          link.href = url;
+          link.textContent = "Join";
+          row.append(input, btn, link);
           root.append(row);
         }
       }

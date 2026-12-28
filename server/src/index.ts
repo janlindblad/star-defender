@@ -6,6 +6,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import {
   SERVER_PORT,
   TICK_RATE,
+  isTeamColor,
   type ClientMessage,
   type InputState,
   type ServerMessage,
@@ -43,8 +44,8 @@ function parseMessage(data: unknown): ClientMessage | undefined {
   } catch {
     return undefined;
   }
-  if (msg?.type === "join" && typeof msg.name === "string") {
-    return { type: "join", name: msg.name };
+  if (msg?.type === "join" && typeof msg.name === "string" && isTeamColor(msg.team)) {
+    return { type: "join", name: msg.name, team: msg.team };
   }
   if (
     msg?.type === "input" &&
@@ -66,7 +67,7 @@ wss.on("connection", (ws) => {
     if (msg.type === "join") {
       if (players.has(id)) return;
       const name = msg.name.trim().slice(0, 16) || "Pilot";
-      game.addShip(id, name);
+      game.addShip(id, name, {}, msg.team);
       players.set(id, ws);
       send(ws, { type: "welcome", id });
       console.log(`${name} (${id}) joined; ${game.playerCount} online`);
