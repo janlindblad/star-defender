@@ -14,7 +14,7 @@ export interface ShipState {
   pos: Vec2;
   /** Heading in radians; 0 points along +x, increasing clockwise on screen. */
   angle: number;
-  /** Hit points, 0-100. 0 means destroyed (only sent to the ship's own player, while awaiting respawn). */
+  /** Hit points, 0-100. A ship awaiting spawn has 0 HP and is only sent to its owner. */
   hp: number;
 }
 
@@ -47,6 +47,6 @@ export type ServerMessage =
       time: number;
       ships: ShipState[];
       asteroids: AsteroidState[];
-      /** Whole seconds until respawn; only present while the receiving player's ship is destroyed. */
+      /** Whole seconds until eligible to spawn; 0 means waiting for a clear spot. */
       respawnIn?: number;
     };

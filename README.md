@@ -24,6 +24,9 @@ Open the client, enter a pilot name, choose a team color and launch. Controls: *
 Open several browser tabs to see multiple players in the same world.
 
 Players who choose the same color are teammates: their ships still collide, but do not damage one another.
+The eight color-coded team bases sit at equal intervals around a ring. Players join and respawn in separate,
+unoccupied spots inside their own base. If all spawn spots are blocked, they wait for one to open.
+Only teammates can pass through the indestructible shield; other ships and asteroids bounce off without losing speed to the shield.
 To change colors, use **Return to lobby** and launch again. The server status page at
 `http://localhost:8080/` can create and copy a join link for any team; a `?team=blue`
 parameter on a client URL also selects that team (use `&team=blue` if the URL already has parameters).

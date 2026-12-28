@@ -1,5 +1,20 @@
+import { TEAM_COLORS, isTeamColor } from "./teams";
+
 export const WORLD_WIDTH = 4096;
 export const WORLD_HEIGHT = 4096;
+
+export const TEAM_BASE_RADIUS = 256;
+const BASE_RING_RADIUS = 1250;
+const teams = Object.keys(TEAM_COLORS).filter(isTeamColor);
+
+export const TEAM_BASES = teams.map((team, index) => {
+  const angle = (index / teams.length) * Math.PI * 2;
+  return {
+    team,
+    x: WORLD_WIDTH / 2 + Math.cos(angle) * BASE_RING_RADIUS,
+    y: WORLD_HEIGHT / 2 + Math.sin(angle) * BASE_RING_RADIUS,
+  };
+});
 
 /** Side length of a player's square viewport in world units (same visibility in every direction). */
 export const VIEW_SIZE = 900;

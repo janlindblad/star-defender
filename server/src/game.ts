@@ -1,17 +1,19 @@
 import {
   MAX_HP,
   DEFAULT_TEAM,
+  TEAM_BASE_RADIUS,
+  TEAM_BASES,
   VIEW_SIZE,
   WORLD_HEIGHT,
   WORLD_WIDTH,
-  wrap,
   wrapDelta,
   type AsteroidState,
   type InputState,
   type ShipState,
   type TeamColor,
+  type Vec2,
 } from "@star-defender/shared";
-import { impactDamage } from "./collision";
+import { impactDamage, moveAgainstBases } from "./collision";
 
 const TURN_RATE = 3.5; // rad/s
 const THRUST = 400; // units/s^2
@@ -28,8 +30,17 @@ const INTEREST_MARGIN = 150;
 const SHIP_RADIUS = 16;
 const RESTITUTION = 0.8;
 const RESPAWN_DELAY = 3; // s
-/** Spawn spots keep at least this distance from other live ships when possible. */
-const SPAWN_CLEARANCE = 200;
+const SPAWN_SPACING = SHIP_RADIUS * 4 + 4;
+const SPAWN_LIMIT = (TEAM_BASE_RADIUS - SHIP_RADIUS) / SPAWN_SPACING;
+const SPAWN_OFFSETS: Vec2[] = [];
+for (let x = -Math.floor(SPAWN_LIMIT); x <= SPAWN_LIMIT; x++) {
+  for (let y = -Math.floor(SPAWN_LIMIT); y <= SPAWN_LIMIT; y++) {
+    if (Math.hypot(x, y) <= SPAWN_LIMIT) {
+      SPAWN_OFFSETS.push({ x: x * SPAWN_SPACING, y: y * SPAWN_SPACING });
+    }
+  }
+}
+SPAWN_OFFSETS.sort((a, b) => a.x * a.x + a.y * a.y - b.x * b.x - b.y * b.y);
 /** Physics substep limit; keeps relative motion per substep well below the ship diameter. */
 const MAX_SUBSTEP = 1 / 120;
 
@@ -69,10 +80,15 @@ export class Game {
     this.asteroids = Array.from({ length: count }, (_, i) => {
       const speed = Math.random() < 0.5 ? 0 : Math.random() * ASTEROID_MAX_SPEED;
       const direction = Math.random() * Math.PI * 2;
+      const radius = 28 + Math.random() * 42;
+      let pos: Vec2;
+      do {
+        pos = { x: Math.random() * WORLD_WIDTH, y: Math.random() * WORLD_HEIGHT };
+      } while (TEAM_BASES.some((base) => distanceFrom(pos, base) < TEAM_BASE_RADIUS + radius));
       return {
         id: `asteroid-${i}`,
-        pos: { x: Math.random() * WORLD_WIDTH, y: Math.random() * WORLD_HEIGHT },
-        radius: 28 + Math.random() * 42,
+        pos,
+        radius,
         angle: Math.random() * Math.PI * 2,
         vx: Math.cos(direction) * speed,
         vy: Math.sin(direction) * speed,
@@ -91,12 +107,13 @@ export class Game {
     spawn: { x?: number; y?: number; angle?: number; vx?: number; vy?: number } = {},
     team: TeamColor = DEFAULT_TEAM,
   ): void {
+    const base = teamBase(team);
     const ship: Ship = {
       id,
       name,
       team,
-      x: 0,
-      y: 0,
+      x: base.x,
+      y: base.y,
       vx: spawn.vx ?? 0,
       vy: spawn.vy ?? 0,
       angle: spawn.angle ?? Math.random() * Math.PI * 2,
@@ -107,8 +124,10 @@ export class Game {
     if (spawn.x !== undefined && spawn.y !== undefined) {
       ship.x = spawn.x;
       ship.y = spawn.y;
+      moveAgainstBases(ship, ship, SHIP_RADIUS, 0, 0, team);
     } else {
-      this.placeAtFreeSpot(ship);
+      ship.hp = 0;
+      this.trySpawn(ship, spawn.angle);
     }
     this.ships.set(id, ship);
   }
@@ -122,7 +141,7 @@ export class Game {
     if (ship) ship.input = input;
   }
 
-  /** Whole seconds until the ship respawns, or undefined if it is alive. */
+  /** Whole seconds until the ship can spawn; 0 means waiting for a clear spot. */
   respawnIn(id: string): number | undefined {
     const ship = this.ships.get(id);
     return ship && ship.hp <= 0 ? Math.ceil(ship.respawnTimer) : undefined;
@@ -140,16 +159,15 @@ export class Game {
     }
     for (const s of this.ships.values()) {
       if (s.hp > 0) continue;
-      s.respawnTimer -= dt;
-      if (s.respawnTimer <= 0) this.respawn(s);
+      s.respawnTimer = Math.max(0, s.respawnTimer - dt);
+      if (s.respawnTimer === 0) this.trySpawn(s);
     }
   }
 
   private moveAsteroids(dt: number): void {
     for (const asteroid of this.asteroids) {
       asteroid.angle += asteroid.rotationSpeed * dt;
-      asteroid.pos.x = wrap(asteroid.pos.x + asteroid.vx * dt, WORLD_WIDTH);
-      asteroid.pos.y = wrap(asteroid.pos.y + asteroid.vy * dt, WORLD_HEIGHT);
+      moveAgainstBases(asteroid.pos, asteroid, asteroid.radius, asteroid.vx * dt, asteroid.vy * dt);
     }
   }
 
@@ -168,19 +186,18 @@ export class Game {
         const nx = distance > 1e-6 ? dx / distance : 1;
         const ny = distance > 1e-6 ? dy / distance : 0;
         const push = (minDistance - distance) / 2;
-        a.pos.x = wrap(a.pos.x - nx * push, WORLD_WIDTH);
-        a.pos.y = wrap(a.pos.y - ny * push, WORLD_HEIGHT);
-        b.pos.x = wrap(b.pos.x + nx * push, WORLD_WIDTH);
-        b.pos.y = wrap(b.pos.y + ny * push, WORLD_HEIGHT);
 
         const approach = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-        if (approach >= 0) continue;
+        if (approach < 0) {
+          const impulse = (-(1 + ASTEROID_RESTITUTION) * approach) / 2;
+          a.vx -= impulse * nx;
+          a.vy -= impulse * ny;
+          b.vx += impulse * nx;
+          b.vy += impulse * ny;
+        }
 
-        const impulse = (-(1 + ASTEROID_RESTITUTION) * approach) / 2;
-        a.vx -= impulse * nx;
-        a.vy -= impulse * ny;
-        b.vx += impulse * nx;
-        b.vy += impulse * ny;
+        moveAgainstBases(a.pos, a, a.radius, -nx * push, -ny * push);
+        moveAgainstBases(b.pos, b, b.radius, nx * push, ny * push);
       }
     }
   }
@@ -201,8 +218,7 @@ export class Game {
         s.vx *= MAX_SPEED / speed;
         s.vy *= MAX_SPEED / speed;
       }
-      s.x = wrap(s.x + s.vx * dt, WORLD_WIDTH);
-      s.y = wrap(s.y + s.vy * dt, WORLD_HEIGHT);
+      moveAgainstBases(s, s, SHIP_RADIUS, s.vx * dt, s.vy * dt, s.team);
       this.resolveAsteroidCollisions(s);
     }
   }
@@ -223,9 +239,6 @@ export class Game {
         dy /= distance;
       }
 
-      ship.x = wrap(asteroid.pos.x + dx * minDistance, WORLD_WIDTH);
-      ship.y = wrap(asteroid.pos.y + dy * minDistance, WORLD_HEIGHT);
-
       const relativeVx = ship.vx - asteroid.vx;
       const relativeVy = ship.vy - asteroid.vy;
       const closingSpeed = relativeVx * dx + relativeVy * dy;
@@ -234,8 +247,10 @@ export class Game {
         ship.vx -= rebound * dx;
         ship.vy -= rebound * dy;
         this.damage(ship, contactAngle(ship, -dx, -dy), -closingSpeed);
-        if (ship.hp <= 0) break;
       }
+      const push = minDistance - distance;
+      moveAgainstBases(ship, ship, SHIP_RADIUS, dx * push, dy * push, ship.team);
+      if (ship.hp <= 0) break;
     }
   }
 
@@ -257,28 +272,25 @@ export class Game {
         const nx = dist > 1e-6 ? dx / dist : 1;
         const ny = dist > 1e-6 ? dy / dist : 0;
 
-        // Separate the ships so they never overlap.
-        const push = (minDist - dist) / 2;
-        a.x = wrap(a.x - nx * push, WORLD_WIDTH);
-        a.y = wrap(a.y - ny * push, WORLD_HEIGHT);
-        b.x = wrap(b.x + nx * push, WORLD_WIDTH);
-        b.y = wrap(b.y + ny * push, WORLD_HEIGHT);
-
         const approach = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-        if (approach >= 0) continue; // already separating
+        if (approach < 0) {
+          // Equal masses: exchange impulse along the normal (conserves total momentum).
+          const impulse = (-(1 + RESTITUTION) * approach) / 2;
+          a.vx -= impulse * nx;
+          a.vy -= impulse * ny;
+          b.vx += impulse * nx;
+          b.vy += impulse * ny;
 
-        // Equal masses: exchange impulse along the normal (conserves total momentum).
-        const impulse = (-(1 + RESTITUTION) * approach) / 2;
-        a.vx -= impulse * nx;
-        a.vy -= impulse * ny;
-        b.vx += impulse * nx;
-        b.vy += impulse * ny;
-
-        if (a.team !== b.team) {
-          const impactSpeed = -approach;
-          this.damage(a, contactAngle(a, nx, ny), impactSpeed);
-          this.damage(b, contactAngle(b, -nx, -ny), impactSpeed);
+          if (a.team !== b.team) {
+            const impactSpeed = -approach;
+            this.damage(a, contactAngle(a, nx, ny), impactSpeed);
+            this.damage(b, contactAngle(b, -nx, -ny), impactSpeed);
+          }
         }
+
+        const push = (minDist - dist) / 2;
+        moveAgainstBases(a, a, SHIP_RADIUS, -nx * push, -ny * push, a.team);
+        moveAgainstBases(b, b, SHIP_RADIUS, nx * push, ny * push, b.team);
       }
     }
   }
@@ -293,27 +305,21 @@ export class Game {
     }
   }
 
-  private respawn(ship: Ship): void {
-    ship.hp = MAX_HP;
-    ship.respawnTimer = 0;
-    ship.vx = 0;
-    ship.vy = 0;
-    this.placeAtFreeSpot(ship);
-  }
-
-  private placeAtFreeSpot(ship: Ship): void {
-    for (let attempt = 0; attempt < 20; attempt++) {
-      ship.x = Math.random() * WORLD_WIDTH;
-      ship.y = Math.random() * WORLD_HEIGHT;
-      ship.angle = Math.random() * Math.PI * 2;
-      const crowded = [...this.ships.values()].some(
-        (o) =>
-          o !== ship &&
-          o.hp > 0 &&
-          Math.hypot(wrapDelta(o.x - ship.x, WORLD_WIDTH), wrapDelta(o.y - ship.y, WORLD_HEIGHT)) <
-            SPAWN_CLEARANCE,
-      );
-      if (!crowded) return;
+  private trySpawn(ship: Ship, angle?: number): void {
+    const base = teamBase(ship.team);
+    const liveShips = [...this.ships.values()].filter((other) => other.hp > 0);
+    for (const offset of SPAWN_OFFSETS) {
+      const pos = { x: base.x + offset.x, y: base.y + offset.y };
+      if (liveShips.some((other) => distanceFrom(pos, other) < 2 * SHIP_RADIUS)) {
+        continue;
+      }
+      ship.x = pos.x;
+      ship.y = pos.y;
+      ship.vx = 0;
+      ship.vy = 0;
+      ship.angle = angle ?? Math.random() * Math.PI * 2;
+      ship.hp = MAX_HP;
+      return;
     }
   }
 
@@ -359,6 +365,14 @@ export class Game {
       )
       .map(({ id, pos, radius, angle }) => ({ id, pos: { ...pos }, radius, angle }));
   }
+}
+
+function teamBase(team: TeamColor) {
+  return TEAM_BASES.find((base) => base.team === team)!;
+}
+
+function distanceFrom(a: Vec2, b: Vec2): number {
+  return Math.hypot(wrapDelta(a.x - b.x, WORLD_WIDTH), wrapDelta(a.y - b.y, WORLD_HEIGHT));
 }
 
 /** Angle between the ship's heading and the direction (dirX, dirY) to the contact point, in [0, PI]. */
