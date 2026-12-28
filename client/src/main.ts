@@ -77,6 +77,7 @@ for (const team of Object.keys(TEAM_COLORS).filter(isTeamColor)) {
   const swatch = document.createElement("span");
   swatch.className = "team-swatch";
   const name = document.createElement("span");
+  name.className = "team-name";
   name.textContent = team[0].toUpperCase() + team.slice(1);
   const count = document.createElement("span");
   count.className = "team-count";
