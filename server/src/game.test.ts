@@ -2,6 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ARMOR_THRESHOLD,
+  BASE_ARMOR_MAX,
+  BASE_ARMOR_RADIUS,
+  BASE_ARMOR_THRESHOLD,
+  BASE_SHIELD_MAX,
   MAX_ARMOR,
   EXPLOSION_DURATION_MS,
   SHIP_RADIUS,
@@ -29,9 +33,139 @@ function clearAsteroids(game: Game): void {
   game["asteroids"].length = 0;
 }
 
+function disableBaseCannons(game: Game): void {
+  for (const base of game["bases"]) base.cannonCooldowns.fill(Infinity);
+}
+
 const redBase = TEAM_BASES.find((base) => base.team === "red")!;
 const firing = { thrust: false, turn: 0, fire: true } as const;
 const idle = { thrust: false, turn: 0, fire: false } as const;
+
+test("base shields regenerate faster when healthy and stay destroyed", () => {
+  const game = new Game();
+  const base = game["bases"].find((item) => item.team === "red")!;
+  base.shield = BASE_SHIELD_MAX / 10;
+  game["updateBases"](1);
+  const lowGain = base.shield - BASE_SHIELD_MAX / 10;
+  base.shield = BASE_SHIELD_MAX / 2;
+  game["updateBases"](1);
+  assert.ok(base.shield - BASE_SHIELD_MAX / 2 > lowGain);
+  game["damageBase"](base, BASE_SHIELD_MAX);
+  game["updateBases"](100);
+  assert.equal(base.shield, 0);
+});
+
+test("base armor blocks weak damage, weakens on penetrating hits, and never goes negative", () => {
+  const game = new Game();
+  const base = game["bases"].find((item) => item.team === "red")!;
+  base.shield = 0;
+  game["damageBase"](base, BASE_ARMOR_THRESHOLD);
+  assert.equal(base.armor, BASE_ARMOR_MAX);
+  assert.equal(base.armorThreshold, BASE_ARMOR_THRESHOLD);
+  game["damageBase"](base, BASE_ARMOR_THRESHOLD + 20);
+  assert.equal(base.armor, BASE_ARMOR_MAX - 20);
+  assert.equal(base.armorThreshold, BASE_ARMOR_THRESHOLD * 0.9);
+  game["damageBase"](base, BASE_ARMOR_MAX * 2);
+  assert.equal(base.armor, 0);
+  assert.equal(game.basesFor().find((item) => item.team === "red")!.armorThreshold, 0);
+});
+
+test("hostile shots hit the shield and then the base armor without damaging ships inside", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  disableBaseCannons(game);
+  const base = game["bases"].find((item) => item.team === "red")!;
+  game.addShip("inside", "Inside", {}, "red");
+  const fireAtBase = (damage: number) => {
+    game["shots"].push({
+      id: "test", ownerId: "enemy", team: "blue",
+      pos: { x: base.x + TEAM_BASE_RADIUS + 80, y: base.y },
+      vx: -650, vy: 0, damage, remaining: 1,
+    });
+    game["moveShots"](0.3);
+    assert.equal(game["shots"].length, 0);
+  };
+  fireAtBase(20);
+  assert.equal(base.shield, BASE_SHIELD_MAX - 20);
+  assert.equal(shipOf(game, "inside").hp, 75);
+  base.shield = 0;
+  fireAtBase(BASE_ARMOR_THRESHOLD);
+  assert.equal(base.armor, BASE_ARMOR_MAX);
+  fireAtBase(BASE_ARMOR_THRESHOLD + 20);
+  assert.equal(base.armor, BASE_ARMOR_MAX - 20);
+  assert.equal(shipOf(game, "inside").hp, 75);
+});
+
+test("a shield-breaking missile still protects ships inside from that blast", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  const base = game["bases"].find((item) => item.team === "red")!;
+  game.addShip("inside", "Inside", { x: base.x + TEAM_BASE_RADIUS - SHIP_RADIUS - 1, y: base.y }, "red");
+  game.addShip("enemy", "Enemy", { x: base.x + 450, y: base.y }, "blue");
+  base.shield = 5;
+  game["detonate"]({
+    id: "missile-test", ownerId: "enemy", pos: { x: base.x + TEAM_BASE_RADIUS + 1, y: base.y },
+    angle: Math.PI, speed: 0, damage: 30, remaining: 0,
+  }, { x: base.x + TEAM_BASE_RADIUS + 1, y: base.y });
+  assert.equal(base.shield, 0);
+  assert.equal(shipOf(game, "inside").armor, MAX_ARMOR);
+  assert.equal(shipOf(game, "inside").hp, 75);
+});
+
+test("hostile lasers damage the shield and apply armor threshold to damage per second", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  const base = game["bases"].find((item) => item.team === "red")!;
+  game.addShip("enemy", "Enemy", { x: base.x + 400, y: base.y, angle: Math.PI }, "blue");
+  const enemy = game["ships"].get("enemy")!;
+  enemy.weapon = "laser";
+  game["fireLasers"]([enemy], 1);
+  assert.ok(base.shield < BASE_SHIELD_MAX);
+  base.shield = 0;
+  game["fireLasers"]([enemy], 1);
+  assert.ok(base.armor < BASE_ARMOR_MAX);
+  assert.ok(base.armorThreshold < BASE_ARMOR_THRESHOLD);
+});
+
+test("base breach opens the shield area before allowing enemies through station armor", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  disableBaseCannons(game);
+  const base = game["bases"].find((item) => item.team === "red")!;
+  base.shield = 0;
+  game.addShip("enemy", "Enemy", { x: base.x + TEAM_BASE_RADIUS + 80, y: base.y, vx: -300 }, "blue");
+  game.step(0.5);
+  const enemy = game["ships"].get("enemy")!;
+  assert.ok(Math.abs(enemy.x - base.x) < TEAM_BASE_RADIUS + SHIP_RADIUS);
+  assert.ok(enemy.x - base.x >= BASE_ARMOR_RADIUS + SHIP_RADIUS);
+  base.armor = 0;
+  enemy.vx = -300;
+  game.step(0.3);
+  assert.ok(enemy.x - base.x < BASE_ARMOR_RADIUS + SHIP_RADIUS);
+});
+
+test("four base cannons track their closest enemy and fire once per second", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  disableBaseCannons(game);
+  const base = game["bases"].find((item) => item.team === "red")!;
+  base.cannonCooldowns.fill(0);
+  game.addShip("east", "East", { x: base.x + 450, y: base.y }, "blue");
+  game.addShip("north", "North", { x: base.x, y: base.y - 450 }, "green");
+  game.addShip("ally", "Ally", { x: base.x + 300, y: base.y }, "red");
+  game["updateBases"](0.01);
+  const shots = game["shots"].filter((shot) => shot.ownerId.startsWith("base:red:"));
+  assert.equal(shots.length, 4);
+  assert.equal(shots[0].vy, 0);
+  assert.ok(shots[0].vx > 0);
+  assert.ok(shots[3].vy < 0);
+  assert.equal(shots[0].damage, 30);
+  assert.ok(Math.abs(Math.hypot(shots[0].vx, shots[0].vy) - 650) < 1e-9);
+  game["updateBases"](0.99);
+  assert.equal(game["shots"].length, 4);
+  game["updateBases"](0.01);
+  assert.equal(game["shots"].length, 8);
+});
 
 test("a tapped booster accelerates without thrust, empties, and needs a fresh press after recharge", () => {
   const game = new Game();
@@ -170,6 +304,7 @@ test("only a fast upgraded boost ram splits or breaks an ordinary asteroid", () 
 
 test("held fire follows the upgraded rate, wraps into nearby snapshots, and expires after three seconds", () => {
   const game = new Game();
+  disableBaseCannons(game);
   clearAsteroids(game);
   game.addShip("a", "A", { x: WORLD_WIDTH - 60, y: 100, angle: 0 }, "red");
   game.addShip("near", "Near", { x: 100, y: 160 }, "red");
@@ -318,6 +453,7 @@ test("a ship that starts thrusting sideways in time dodges an incoming shot", ()
 
 test("hostile base shields and the IAO absorb shots without breaking", () => {
   const game = new Game();
+  disableBaseCannons(game);
   const [iao] = game["asteroids"];
   clearAsteroids(game);
   game.addShip("a", "A", { x: redBase.x + 340, y: redBase.y, angle: Math.PI }, "blue");
@@ -986,6 +1122,7 @@ test("a ship rebounds from a weak asteroid impact without taking armor damage", 
 
 test("a destroyed ship explodes for everyone nearby, for a few seconds, without affecting anything else", () => {
   const game = new Game();
+  disableBaseCannons(game);
   clearAsteroids(game);
   game.addShip("rammer", "Rammer", { x: 500, y: 500, angle: 0, vx: 300 }, "blue");
   game.addShip("victim", "Victim", { x: 500 + 2 * SHIP_RADIUS + 1, y: 500, angle: 0 }, "red");
@@ -1030,6 +1167,7 @@ test("a ship hit again after it was destroyed does not explode twice", () => {
 /** One stationary asteroid at (1000, 500) and a shooter close enough to hit it with its first shot. */
 function shootAsteroid(radius: number, indomitable = false) {
   const game = new Game();
+  disableBaseCannons(game);
   const asteroids = game["asteroids"];
   const target = indomitable ? asteroids[0] : asteroids[1];
   Object.assign(target, { pos: { x: 1000, y: 500 }, radius, origin: { radius }, vx: 0, vy: 0 });
@@ -1112,6 +1250,7 @@ test("destroying an ordinary asteroid can drop an upgrade", () => {
 
 test("collecting an upgrade adjusts two different attributes without spending skill points", () => {
   const game = new Game();
+  disableBaseCannons(game);
   clearAsteroids(game);
   game.addShip("a", "A", { x: 2000, y: 2000 }, "red");
   game["upgradeDrops"].push({ id: "upgrade-test", pos: { x: 2048, y: 2000 }, radius: 18, angle: 0 });
@@ -1309,6 +1448,7 @@ test("the home base repairs hit points over time and restocks missiles", () => {
 
 test("a held laser hits instantly every tick, out to about a screen width", () => {
   const game = new Game();
+  disableBaseCannons(game);
   clearAsteroids(game);
   armed(game, "pilot", "laser", 1200, 2048);
   game.addShip("near", "Near", { x: 2100, y: 2048 }, "blue");
@@ -1369,6 +1509,7 @@ test("a laser bounces off rocks without breaking them, losing 25% per bounce, at
 
 test("one steerable missile at a time explodes on impact, hurting everything nearby", () => {
   const game = new Game();
+  disableBaseCannons(game);
   clearAsteroids(game);
   armed(game, "pilot", "missile", 1200, 2048);
   game.addShip("enemy", "Enemy", { x: 1600, y: 2048 }, "blue");

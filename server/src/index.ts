@@ -158,6 +158,7 @@ setInterval(() => {
       tick: game.tick,
       time: now,
       ships: game.snapshotFor(id),
+      bases: game.basesFor(),
       asteroids: game.asteroidsFor(id),
       upgradeDrops: game.upgradeDropsFor(id),
       explosions: game.explosionsFor(id),

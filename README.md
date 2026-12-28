@@ -71,8 +71,8 @@ The same menu picks your one weapon, which you keep until you change it there ag
   losing 25% potency per bounce; it never breaks rocks.
 - **Missiles**: one in flight at a time, at moderate speed (plus your forward speed), steered with **Z / X** or **J / K**
   at a limited turn rate. A missile explodes on impact (or after 4 s), dealing three times your shot damage to every
-  ship within reach, including yours and your teammates', and breaking nearby rocks; ships inside a team base are
-  shielded. You carry 10.
+  ship within reach, including yours and your teammates', and breaking nearby rocks; active base shields protect ships
+  inside from blasts outside. You carry 10.
 
 Nothing can be fired inside your own base. While there, your hull is repaired at 10% per second and your missiles are restocked.
 Skillpoints are not earned during play yet.
@@ -80,8 +80,12 @@ Destroying an ordinary asteroid with a shot awards one asteroid point to the sho
 An asteroid has a 20% chance to produce a drop when destroyed. In 5% of those cases, another IAO appears immediately
 at the destroyed asteroid; otherwise, it leaves a rotating upgrade pickup. Collecting a pickup lowers one random
 attribute rank by 1 and raises a different rank by 2.
-Only teammates can pass through the indestructible shield; other ships and asteroids bounce off without losing speed to the shield.
-The station and its docking bays are visual only: teammates can enter and leave through the shield as before.
+Only teammates can pass through an active base shield. It has 1,500 HP and regenerates from 3 to 30 HP per second,
+faster at higher health; once destroyed it does not return. Behind it the station has 600 armor HP and a damage
+threshold of 10, which falls by 10% per penetrating hit like ship armor. Enemies can enter the former shield area once
+the shield falls, and pass through the station when its armor is gone. The base remains usable.
+Each station has four cannons: each targets its closest visible enemy and fires once per second, at standard bullet
+speed with twice a starting player's bullet damage. The station's docking bays remain visual only.
 To change colors, use **Return to lobby** and launch again. The server status page at
 `http://localhost:8080/` can create and copy a join link for any team; a `?team=blue`
 parameter on a client URL selects that team over your saved choice (use `&team=blue` if the URL already has parameters).
@@ -103,8 +107,9 @@ Other scripts: `npm run build`, `npm run typecheck`, `npm test`.
   ordinary asteroids at a 0.2 restitution coefficient. When two IAOs collide, one merges into the other, adding half
   its radius and half its velocity. It continually faces the closest living player, but only retargets its velocity
   toward that player after other collisions or when shot.
-- Shots are solid dots that travel for up to three seconds. Enemy ships take damage, while teammates, hostile
-  base shields, and the IAO stop shots without taking damage. Ordinary asteroids split into two fragments
+- Shots are solid dots that travel for up to three seconds. Enemy ships and hostile base defenses take damage,
+  while teammates, hostile base shields, and the IAO stop shots without taking damage. Ordinary asteroids split into
+  two fragments
   90° apart until they are too small to split again. Once the last piece is destroyed, the original
   asteroid respawns at a clear point in a fixed pattern away from all team bases.
 - Ships spawn with 30 armor HP and a damage threshold of 5. Hits at or below the threshold do no damage;
