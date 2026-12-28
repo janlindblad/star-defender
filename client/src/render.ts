@@ -69,10 +69,6 @@ function interpolate(a: ShipState, b: ShipState, t: number): ShipState {
     hp: b.hp,
     pos: interpolatePosition(a.pos, b.pos, t),
     maxHp: b.maxHp,
-    pos: {
-      x: wrap(a.pos.x + wrapDelta(b.pos.x - a.pos.x, WORLD_WIDTH) * t, WORLD_WIDTH),
-      y: wrap(a.pos.y + wrapDelta(b.pos.y - a.pos.y, WORLD_HEIGHT) * t, WORLD_HEIGHT),
-    },
     angle: lerpAngle(a.angle, b.angle, t),
   };
 }

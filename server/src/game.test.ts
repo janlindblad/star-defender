@@ -57,6 +57,19 @@ test("held fire launches once per second, wraps into nearby snapshots, and expir
   assert.notEqual(game["shots"][0].id, first.id);
 });
 
+test("turn input updates the ship heading once before firing", () => {
+  const game = new Game();
+  clearAsteroids(game);
+  game.addShip("a", "A", { x: 1000, y: 1000, angle: 0 }, "red");
+  game.setInput("a", { thrust: false, turn: 1, fire: true });
+
+  game.step(1 / 30);
+
+  const ship = game["ships"].get("a")!;
+  assert.ok(Math.abs(ship.angle - 2.625 / 30) < 1e-9);
+  assert.ok(game.shotsFor("a")[0].pos.y > 1000);
+});
+
 test("shots stop at the first ship, damaging opponents but not teammates", () => {
   for (const team of ["red", "blue"] as const) {
     const game = new Game();
@@ -66,9 +79,9 @@ test("shots stop at the first ship, damaging opponents but not teammates", () =>
     game.addShip("behind", "Behind", { x: 350, y: 100 }, "blue");
     game.setInput("a", firing);
     game.step(0.5);
-    assert.equal(shipOf(game, "target").hp, team === "red" ? 100 : 80);
-    assert.equal(shipOf(game, "a").hp, 100);
-    assert.equal(shipOf(game, "behind").hp, 100);
+    assert.equal(shipOf(game, "target").hp, team === "red" ? 75 : 55);
+    assert.equal(shipOf(game, "a").hp, 75);
+    assert.equal(shipOf(game, "behind").hp, 75);
     assert.deepEqual(game.shotsFor("a"), []);
   }
 });
@@ -82,7 +95,7 @@ test("a ship can thrust sideways to dodge an incoming shot", () => {
   game.setInput("target", { thrust: true, turn: 0, fire: false });
 
   game.step(0.65);
-  assert.equal(shipOf(game, "target").hp, 100);
+  assert.equal(shipOf(game, "target").hp, 75);
   const [shot] = game.shotsFor("target");
   assert.ok(shot.pos.x > 500);
 });
@@ -95,7 +108,7 @@ test("hostile base shields and the IAO absorb shots without breaking", () => {
   game.addShip("inside", "Inside", {}, "red");
   game.setInput("a", firing);
   game.step(0.5);
-  assert.equal(shipOf(game, "inside").hp, 100);
+  assert.equal(shipOf(game, "inside").hp, 75);
   assert.deepEqual(game.shotsFor("a"), []);
 
   game.removeShip("a");
@@ -653,7 +666,7 @@ test("a destroyed ship explodes for everyone nearby, for a few seconds, without 
   assert.equal(game.explosionsFor("bystander").length, 0, "gone once the duration has passed");
 
   assert.deepEqual({ x: bystander.x, y: bystander.y, vx: bystander.vx, vy: bystander.vy }, before);
-  assert.equal(bystander.hp, 100);
+  assert.equal(bystander.hp, 75);
 });
 
 test("a ship hit again after it was destroyed does not explode twice", () => {

@@ -428,7 +428,7 @@ export class Game {
   private move(dt: number): void {
     for (const s of this.ships.values()) {
       if (s.hp > 0) {
-        s.angle += s.input.turn * TURN_RATE * dt;
+        s.angle += s.input.turn * upgradeValue("handling", s.upgrades.handling) * dt;
         if (s.input.fire && s.shotCooldown <= TIME_EPSILON) {
           const nx = Math.cos(s.angle);
           const ny = Math.sin(s.angle);
@@ -449,7 +449,6 @@ export class Game {
       }
       s.shotCooldown = Math.max(0, s.shotCooldown - dt);
       if (s.hp <= 0) continue;
-      s.angle += s.input.turn * upgradeValue("handling", s.upgrades.handling) * dt;
       if (s.input.thrust) {
         const thrust = upgradeValue("engine", s.upgrades.engine);
         s.vx += Math.cos(s.angle) * thrust * dt;
