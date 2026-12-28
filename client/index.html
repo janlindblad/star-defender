@@ -12,7 +12,7 @@
         the window and sets data-layout on #app:
           sidebars  info above controls in a left and a right sidebar, game view between them
           strip     game view on top; below it a control cluster in each corner with the info panels between
-          footer    game view on top; below it the info panels side by side, then ONE control cluster
+          footer    game view on top; below it pilot info beside ONE compact control cluster; ship info opens from a button
       */
       #app {
         position: fixed; inset: 0; display: grid; justify-content: center; align-content: start;
@@ -30,17 +30,38 @@
         grid-template-columns: var(--sidebar-w) minmax(0, 1fr) minmax(0, 1fr) var(--sidebar-w);
         grid-template-rows: var(--side) var(--info-h); grid-template-areas: "st st st st" "cl il ir cr"; width: 100%;
       }
+      /* Compact footer: pilot info beside ONE control cluster; the ship info opens on top of everything from a button. */
       #app[data-layout="footer"] {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        grid-template-rows: var(--side) var(--info-h) var(--controls-h); grid-template-areas: "st st" "il ir" "cl cl"; width: 100%;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-template-rows: var(--side) minmax(0, 1fr);
+        grid-template-areas: "st st" "il cl"; width: 100%; height: 100%; align-content: stretch;
       }
-      #app[data-layout="footer"] #controls-right { display: none; }
+      #app[data-layout="footer"] #controls-right, #app[data-layout="footer"] #info-right:not(.open) { display: none; }
+      #info-toggle, #info-close { display: none; padding: 5px 10px; cursor: pointer; }
+      #app[data-layout="footer"] #info-toggle { display: block; }
+      #app[data-layout="footer"] #info-right.open {
+        display: flex; position: fixed; inset: 0; justify-content: center; align-items: center; gap: 12px; padding: 20px;
+        background: rgba(0, 0, 0, 0.88); overflow: auto;
+      }
+      #app[data-layout="footer"] #info-right.open > * { width: min(320px, 100%); flex: none; }
+      #app[data-layout="footer"] #info-right.open #info-close { display: block; padding: 10px; font-size: 15px; }
+      #app[data-layout="footer"] #info-right.open .info { font-size: 15px; }
+      #app[data-layout="footer"] #info-left { justify-content: space-between; }
+      #app[data-layout="footer"] #controls-left { justify-content: flex-end; }
+      #app[data-layout="footer"] .stat { grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+      #app[data-layout="footer"] .stat-name { display: flex; gap: 6px; align-items: baseline; }
+      #app[data-layout="footer"] .detail { display: none; }
+      #app[data-layout="footer"] .info-label { font-size: 10px; letter-spacing: 0.03em; }
+      #app[data-layout="footer"] .touch-controls { max-width: 300px; max-height: 190px; gap: 4px; grid-template-rows: repeat(3, minmax(34px, 1fr)); }
+      #app[data-layout="footer"] .touch-button { font-size: 18px; border-radius: 8px; }
+      #app[data-layout="footer"] .touch-button.touch-fire { font-size: 11px; }
+      #app[data-layout="footer"] .touch-button.touch-boost { font-size: 12px; }
       .panel { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; padding: 12px; box-sizing: border-box; background: #0b1020; min-width: 0; min-height: 0; overflow: auto; }
       .panel .info { display: grid; gap: 6px; font-size: 14px; color: #c8d3e6; }
       .panel .info strong { color: #fff; }
       .panel .info-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #8a97b5; }
+      .stat { display: grid; gap: 6px; }
       #app:not([data-layout="sidebars"]) .panel { padding: 8px 10px; gap: 6px; }
-      #app:not([data-layout="sidebars"]) .panel .info { gap: 2px; font-size: 12px; }
+      #app:not([data-layout="sidebars"]) .panel .info, #app:not([data-layout="sidebars"]) .stat { gap: 2px; font-size: 12px; }
       #app:not([data-layout="sidebars"]) #flight-controls { gap: 4px; }
       #app:not([data-layout="sidebars"]) #flight-controls button { padding: 5px 8px; font-size: 12px; }
       #hp-bar, #armor-bar { height: 10px; border-radius: 5px; background: #1c2540; overflow: hidden; }
@@ -50,7 +71,6 @@
       #flight-controls button { padding: 8px 10px; cursor: pointer; }
       /* One control cluster: boost on top (room beside it for the weapon buttons), then turret and ship controls. */
       .touch-controls { display: grid; grid-template-columns: repeat(12, 1fr); grid-template-rows: repeat(3, minmax(40px, 1fr)); gap: 6px; width: 100%; max-width: 260px; height: 100%; margin: 0 auto; }
-      #app[data-layout="footer"] .touch-controls { max-width: 380px; }
       .touch-boost { grid-column: 1 / -1; grid-row: 1; }
       .touch-aimLeft { grid-column: 1 / span 4; grid-row: 2; } .touch-thrust { grid-column: 5 / span 4; grid-row: 2; } .touch-aimRight { grid-column: 9 / span 4; grid-row: 2; }
       .touch-left { grid-column: 1 / span 4; grid-row: 3; } .touch-fire { grid-column: 5 / span 4; grid-row: 3; } .touch-right { grid-column: 9 / span 4; grid-row: 3; }
@@ -97,17 +117,13 @@
     <div id="app" data-layout="sidebars">
       <aside id="info-left" class="panel" aria-label="Pilot status">
         <section class="info" aria-label="Pilot">
-          <div class="info-label">Pilot</div>
-          <div><strong id="info-name">-</strong> <span id="info-team"></span></div>
-          <div class="info-label">Hull</div>
-          <div id="hp-bar" role="progressbar" aria-label="Hit points" aria-valuemin="0"><div id="hp-fill"></div></div>
-          <div><strong id="info-hp">-</strong></div>
-          <div class="info-label">Armor</div>
-          <div id="armor-bar" role="progressbar" aria-label="Armor hit points" aria-valuemin="0"><div id="armor-fill"></div></div>
-          <div><strong id="info-armor">-</strong></div>
-          <div>Damage threshold: <strong id="info-armor-threshold">-</strong></div>
-          <div><span class="info-label">Boost (S / ↓)</span> <strong id="info-boost">-</strong></div>
+          <div class="stat stat-name"><span class="info-label">Pilot</span><div><strong id="info-name">-</strong> <span id="info-team"></span></div></div>
+          <div class="stat"><span class="info-label">Hull</span><div id="hp-bar" role="progressbar" aria-label="Hit points" aria-valuemin="0"><div id="hp-fill"></div></div><strong id="info-hp">-</strong></div>
+          <div class="stat"><span class="info-label">Armor</span><div id="armor-bar" role="progressbar" aria-label="Armor hit points" aria-valuemin="0"><div id="armor-fill"></div></div><strong id="info-armor">-</strong></div>
+          <div class="detail">Damage threshold: <strong id="info-armor-threshold">-</strong></div>
+          <div class="stat-boost"><span class="info-label">Boost (Shift)</span> <strong id="info-boost">-</strong></div>
         </section>
+        <button id="info-toggle" type="button" aria-controls="info-right" aria-expanded="false">Info</button>
       </aside>
       <main id="stage"><canvas id="game"></canvas></main>
       <aside id="info-right" class="panel" aria-label="Ship info">
@@ -124,6 +140,7 @@
           <button id="lock-pointer" type="button" class="hidden">Lock pointer</button>
           <button id="leave" type="button" class="hidden">Return to lobby</button>
         </div>
+        <button id="info-close" type="button">Close</button>
       </aside>
       <div id="controls-left" class="panel"><div class="touch-mount"></div></div>
       <div id="controls-right" class="panel"><div class="touch-mount"></div></div>

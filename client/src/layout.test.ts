@@ -7,14 +7,20 @@ test("wide windows use sidebars around a game view as tall as the window", () =>
   assert.deepEqual(chooseLayout(1024, 768), { layout: "sidebars", side: 644 });
 });
 
-test("near-square windows use the bottom strip, which gives a much larger game view than sidebars", () => {
-  assert.deepEqual(chooseLayout(900, 900), { layout: "strip", side: 660 });
-  assert.deepEqual(chooseLayout(768, 1024), { layout: "strip", side: 768 });
+test("near-square windows use the compact footer, which gives a much larger game view than sidebars or the strip", () => {
+  assert.deepEqual(chooseLayout(900, 900), { layout: "footer", side: 750 });
+  assert.deepEqual(chooseLayout(800, 800), { layout: "footer", side: 650 });
   assert.ok(chooseLayout(900, 900).side > 900 - 2 * LAYOUT_SIZES.sidebar);
 });
 
-test("narrow tall windows (phones) use the footer, since the strip has no room for two clusters", () => {
+test("the strip (a control cluster in each corner) is kept when it gives the same game view as the footer", () => {
+  assert.deepEqual(chooseLayout(768, 1024), { layout: "strip", side: 768 });
+});
+
+test("phones use the compact footer and get a full-width game view even when short", () => {
   assert.deepEqual(chooseLayout(390, 844), { layout: "footer", side: 390 });
+  assert.deepEqual(chooseLayout(375, 667), { layout: "footer", side: 375 });
+  assert.deepEqual(chooseLayout(360, 640), { layout: "footer", side: 360 });
   assert.equal(chooseLayout(600, 1000).layout, "footer");
 });
 

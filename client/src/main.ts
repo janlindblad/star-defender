@@ -24,7 +24,13 @@ import { Renderer, hpColor } from "./render";
 import { mountTouchControls, showHeldControls } from "./touch-controls";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
-watchLayout(document.getElementById("app") as HTMLElement);
+const appEl = document.getElementById("app") as HTMLElement;
+const infoToggle = document.getElementById("info-toggle") as HTMLButtonElement;
+const infoClose = document.getElementById("info-close") as HTMLButtonElement;
+const infoRight = document.getElementById("info-right") as HTMLElement;
+watchLayout(appEl, ({ layout }) => {
+  if (layout !== "footer") setInfoOverlayOpen(false);
+});
 const loginEl = document.getElementById("login") as HTMLDivElement;
 const form = document.getElementById("login-form") as HTMLFormElement;
 const nameInput = document.getElementById("name") as HTMLInputElement;
@@ -211,6 +217,29 @@ mountTouchControls(document.querySelectorAll<HTMLElement>(".touch-mount"), holds
   sendInput();
 });
 
+/** In the compact footer layout the ship info is hidden and opens on top of the game from the Info button. */
+function setInfoOverlayOpen(open: boolean): void {
+  const isOpen = open && appEl.dataset.layout === "footer";
+  if (infoRight.classList.contains("open") === isOpen) return;
+  infoRight.classList.toggle("open", isOpen);
+  infoToggle.setAttribute("aria-expanded", String(isOpen));
+  if (isOpen) {
+    keys.clear();
+    mouseFire = false;
+    releaseOnScreenControls();
+    sendInput();
+  }
+}
+
+infoToggle.addEventListener("click", () => setInfoOverlayOpen(!infoRight.classList.contains("open")));
+infoClose.addEventListener("click", () => setInfoOverlayOpen(false));
+// Tapping the dimmed area around the info, or any of its action buttons, closes it.
+infoRight.addEventListener("click", (e) => {
+  if (e.target === infoRight || (e.target instanceof HTMLButtonElement && e.target.closest("#flight-controls"))) {
+    setInfoOverlayOpen(false);
+  }
+});
+
 function releaseOnScreenControls(): void {
   holds.clear();
   showHeldControls(holds);
@@ -222,6 +251,10 @@ const CONTROL_KEYS = new Set([
   ...CLOCKWISE_KEYS, ...COUNTERCLOCKWISE_KEYS,
 ]);
 window.addEventListener("keydown", (e) => {
+  if (e.code === "Escape" && infoRight.classList.contains("open")) {
+    setInfoOverlayOpen(false);
+    return;
+  }
   if (e.code === "Escape" && upgradeMenuOpen) {
     setUpgradeMenuOpen(false);
     return;
@@ -319,6 +352,7 @@ function showLogin(message: string): void {
   keys.clear();
   aimKeyDownAt.clear();
   releaseOnScreenControls();
+  setInfoOverlayOpen(false);
   mouseFire = false;
   shipAngle = undefined;
   aim.reset();

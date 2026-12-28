@@ -42,10 +42,13 @@ The game view is always a square. The page picks whichever arrangement gives the
 ([`client/src/layout.ts`](./client/src/layout.ts)):
 
 - **Sidebars** (wide windows): the view in the middle, and in each sidebar the info on top and a control cluster below.
-- **Strip** (near-square windows, including tablets in portrait): the view fills the top; below it a control cluster
-  sits in each corner with the pilot and ship info between them.
-- **Footer** (tall narrow windows such as phones): the view on top, the two info panels side by side, and then a
-  single control cluster (not duplicated).
+- **Strip** (kept where it gives the same view as the footer, e.g. a tablet in portrait): the view fills the top; below
+  it a control cluster sits in each corner with the pilot and ship info between them.
+- **Footer** (phones, and near-square windows where it wins): the view on top and one compact row below it, with the
+  pilot info (name, hull, armor, boost) beside a single control cluster. It needs only about 150 px, so the view stays
+  as wide as the window. The ship info (skill points, asteroid points, weapon and the upgrade / pointer lock / return
+  buttons) is hidden and opens on top of everything from the **Info** button; **Esc**, the Close button or a tap
+  outside it closes the panel again.
 
 A control cluster has **Boost** on its own row on top (with room beside it for weapon buttons later), then rotate turrets /
 thrust / rotate turrets, then turn / fire / turn. The base upgrade, pointer lock and return-to-lobby buttons are with the
