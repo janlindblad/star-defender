@@ -112,13 +112,17 @@ faster at higher health; once destroyed it does not return. Behind it the statio
 threshold of 10, which falls by 10% per penetrating hit like ship armor. Enemies can enter the former shield area once
 the shield falls, and pass through the station when its armor is gone. The base remains usable.
 Each station has six cannons, with 180° outward arcs aimed 60° apart. Each cannon fires at most once per second
-and only at a recent attacker whose entire ship is within the base's view. Its rounds travel at standard bullet speed
-and deal twice a starting player's bullet damage.
+and targets enemy ships as they enter its square view, which extends 450 world units from the base center along each axis.
+Its rounds travel at standard bullet speed and deal twice a starting player's bullet damage.
 
 Every base has an indestructible energy core. After breaching an enemy shield and armor, approach a core and press
 **E** at the **Tow (E)** prompt. Tow it into your own base and press **E** at **Deposit (E)**. A base without its own
 core cannot fire its cannons or spawn players, and its lights go out until the core returns. A destroyed or disconnected towing ship drops the core at its location;
 any team can tow it. Returning your own core restores your shield and armor.
+
+The first team to store more than half of all base cores at its base wins, including its own core if it is home.
+Cores being towed or left in space do not count. The match stops and announces the winner to all players; a fresh
+match opens in that lobby once everyone leaves.
 
 Each enemy core deposited grants 10 skill points to each player currently on the team, once per core per team. While
 it remains deposited, it adds 20% each to maximum shield, maximum armor, and cannon damage; these bonuses stack.

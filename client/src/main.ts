@@ -54,6 +54,9 @@ const sizePicker = document.getElementById("game-size") as HTMLSelectElement;
 const palette = document.getElementById("team") as HTMLDivElement;
 const teamStatus = document.getElementById("team-status") as HTMLElement;
 const leaveButton = document.getElementById("leave") as HTMLButtonElement;
+const matchResult = document.getElementById("match-result") as HTMLDialogElement;
+const winnerTitle = document.getElementById("winner") as HTMLElement;
+const matchReturn = document.getElementById("match-return") as HTMLButtonElement;
 const lockButton = document.getElementById("lock-pointer") as HTMLButtonElement;
 const statusEl = document.getElementById("status") as HTMLDivElement;
 const upgradeToggle = document.getElementById("upgrade-toggle") as HTMLButtonElement;
@@ -262,7 +265,7 @@ function currentInput(): InputState {
 }
 
 function sendInput(): void {
-  if (!ws || ws.readyState !== WebSocket.OPEN || !myId) return;
+  if (!ws || ws.readyState !== WebSocket.OPEN || !myId || matchResult.open) return;
   const input = currentInput();
   if (
     lastSent &&
@@ -326,6 +329,7 @@ const CONTROL_KEYS = new Set([
 ]);
 const WEAPON_KEYS = new Map(WEAPON_SLOTS.map((weapon, index) => [String(index + 1), weapon]));
 window.addEventListener("keydown", (e) => {
+  if (matchResult.open) return;
   if (e.code === "Escape" && infoRight.classList.contains("open")) {
     setInfoOverlayOpen(false);
     return;
@@ -445,6 +449,7 @@ document.addEventListener("pointerlockchange", () => {
 function showLogin(message: string): void {
   myId = undefined;
   playerProgression = undefined;
+  if (matchResult.open) matchResult.close();
   setUpgradeMenuOpen(false);
   lastSent = undefined;
   keys.clear();
@@ -676,12 +681,16 @@ for (const button of upgradePanel.querySelectorAll<HTMLButtonElement>("[data-ref
   });
 }
 
-leaveButton.addEventListener("click", () => {
+function returnToLobby(): void {
   if (ws) {
     returningToLobby = true;
     ws.close();
   }
-});
+}
+
+leaveButton.addEventListener("click", returnToLobby);
+matchReturn.addEventListener("click", returnToLobby);
+matchResult.addEventListener("cancel", (e) => e.preventDefault());
 
 form.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -733,7 +742,9 @@ function connect(): void {
       if (msg.size === selectedSize) showTeams();
     } else if (msg.type === "join-rejected") {
       pendingJoin = undefined;
-      showLogin("That team is not available in this game size.");
+      showLogin(msg.reason === "match-ended"
+        ? "That match ended. Try again once its players return to the lobby, or choose another game size."
+        : "That team is not available in this game size.");
     } else if (msg.type === "state") {
       const me = msg.ships.find((s) => s.id === myId);
       const now = performance.now();
@@ -768,6 +779,15 @@ function connect(): void {
         msg.wormholes ?? [],
       );
       updateUpgradeMenu(msg.player, me?.boosting === true);
+      if (msg.winningTeam) {
+        winnerTitle.textContent = `${msg.winningTeam.toUpperCase()} TEAM WINS`;
+        winnerTitle.style.color = TEAM_COLORS[msg.winningTeam];
+        setUpgradeMenuOpen(false);
+        setInfoOverlayOpen(false);
+        if (document.pointerLockElement === canvas) document.exitPointerLock();
+        audio.stopLaser();
+        matchResult.showModal();
+      }
     } else if (msg.type === "upgrade-result") {
       upgradeStatus.textContent = msg.success
         ? ""

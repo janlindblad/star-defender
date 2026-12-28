@@ -132,6 +132,10 @@ wss.on("connection", (ws) => {
         return;
       }
       const { game, players } = lobbies[msg.size];
+      if (game.winningTeam) {
+        send(ws, { type: "join-rejected", reason: "match-ended" });
+        return;
+      }
       const name = msg.name.trim().slice(0, 16) || "Pilot";
       game.addShip(id, name, {}, msg.team);
       joinedSize = msg.size;
@@ -142,7 +146,8 @@ wss.on("connection", (ws) => {
       return;
     }
     if (!joinedSize) return;
-    const { game } = lobbies[joinedSize];
+    const { game, players } = lobbies[joinedSize];
+    if (game.winningTeam) return;
     if (msg.type === "upgrade") {
       const reason = game.upgrade(id, msg.attribute);
       send(
@@ -179,6 +184,7 @@ wss.on("connection", (ws) => {
       game.selectWeapon(id, msg.weapon);
     } else if (msg.type === "core-interact") {
       game.interactCore(id);
+      if (game.winningTeam) broadcastState(game, players, performance.now());
     } else if (msg.type === "cannon-mode") {
       game.selectCannonMode(id, msg.mode);
     } else if (msg.type === "input") {
@@ -193,6 +199,7 @@ wss.on("connection", (ws) => {
     const { game, players } = lobbies[joinedSize];
     players.delete(id);
     game.removeShip(id);
+    if (players.size === 0 && game.winningTeam) lobbies[joinedSize] = createLobby(joinedSize);
     broadcastTeams(joinedSize);
     console.log(`${id} left ${joinedSize}; ${game.playerCount} online`);
   });
@@ -205,13 +212,13 @@ setInterval(() => {
   last = now;
   for (const size of sizes) {
     const { game, players } = lobbies[size];
-    if (players.size === 0) continue;
-    updateLobby(game, players, dt, now);
+    if (players.size === 0 || game.winningTeam) continue;
+    game.step(dt);
+    broadcastState(game, players, now);
   }
 }, 1000 / TICK_RATE);
 
-function updateLobby(game: Game, players: Map<string, WebSocket>, dt: number, now: number): void {
-  game.step(dt);
+function broadcastState(game: Game, players: Map<string, WebSocket>, now: number): void {
   for (const [id, ws] of players) {
     if (ws.readyState !== ws.OPEN) continue;
     const player = game.progressionFor(id);
@@ -224,6 +231,7 @@ function updateLobby(game: Game, players: Map<string, WebSocket>, dt: number, no
       bases: game.basesFor(),
       cores: game.coresFor(),
       coreAction: game.coreActionFor(id),
+      winningTeam: game.winningTeam,
       asteroids: game.asteroidsFor(id),
       upgradeDrops: game.upgradeDropsFor(id),
       wormholes: game.wormholesFor(id),
@@ -231,7 +239,7 @@ function updateLobby(game: Game, players: Map<string, WebSocket>, dt: number, no
       shots: game.shotsFor(id),
       missiles: game.missilesFor(id),
       beams: game.beamsFor(id),
-      weaponFires: game.weaponFiresFor(id),
+      weaponFires: game.winningTeam ? [] : game.weaponFiresFor(id),
       respawnIn: game.respawnIn(id),
       player,
     });

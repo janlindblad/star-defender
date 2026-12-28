@@ -12,9 +12,15 @@ export const SHOT_RADIUS = 4;
 export const STATION_SIZE = TEAM_BASE_RADIUS * 1.8;
 export const BASE_CANNON_MOUNTS = Array.from({ length: 6 }, (_, index) => {
   const angle = -Math.PI / 2 + index * Math.PI / 3;
-  // The four inner mounts lie on the marked SVG pads along their outward axes.
-  const radius = index % 3 === 0 ? BASE_ARMOR_RADIUS - 10 : STATION_SIZE * 95 / 512;
-  return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius, angle };
+  if (index % 3 === 0) {
+    return { x: 0, y: Math.sin(angle) * (BASE_ARMOR_RADIUS - 10), angle };
+  }
+  // Centers of the four side platforms in the station SVG, relative to its center.
+  return {
+    x: Math.sign(Math.cos(angle)) * STATION_SIZE * 201 / 512,
+    y: Math.sign(Math.sin(angle)) * STATION_SIZE * 85 / 512,
+    angle,
+  };
 });
 
 export type GameSize = "small" | "medium" | "large";

@@ -134,6 +134,10 @@
       .team-count { color: #bac7da; font-size: 12px; }
       .team-count.active { color: #fff; font-weight: 700; }
       #leave { padding: 8px 10px; cursor: pointer; }
+      #match-result { text-align: center; padding: 24px; color: #fff; background: #101927; border: 1px solid #456; border-radius: 8px; }
+      #match-result::backdrop { background: rgba(0, 0, 0, 0.72); }
+      #match-result h2 { margin: 0 0 12px; }
+      #match-result button { padding: 8px 10px; cursor: pointer; }
       #upgrade-panel { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.72); }
       #upgrade-panel section { width: min(440px, 100%); max-height: 100%; overflow: auto; padding: 20px; box-sizing: border-box; border: 1px solid #456; border-radius: 8px; background: #101927; }
       #upgrade-panel h2 { margin: 0 0 8px; }
@@ -222,6 +226,11 @@
         <div id="status"></div>
       </form>
     </div>
+    <dialog id="match-result" aria-labelledby="winner">
+      <h2 id="winner"></h2>
+      <p>Match over: the winning team controls a majority of the base cores.</p>
+      <button id="match-return" type="button">Return to lobby</button>
+    </dialog>
     <div id="upgrade-panel" class="hidden">
       <section role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
         <h2 id="upgrade-title">Team base upgrades</h2>
